@@ -1,0 +1,48 @@
+# Changelog
+
+## 1.4.0
+
+### New
+- **Hide the tabs you do not use.** Open the palette (⌘K), go to Settings → Sidebar tabs, and turn a tab off. One tab always stays.
+- **A welcome for new users.** A short tour of the right sidebar and the main keys, shown once on first start. Open it again from Settings → Help.
+- **What's new.** Help shows the notes of the installed version. After an update, the notes of the versions in between open once.
+
+## 1.3.0
+
+### New
+- **Glass opacity per theme.** Each theme now sets how see-through the window glass is, and the glass keeps a gutter around the panes.
+
+## 1.2.0
+
+### New
+- **A Git tab.** See history and branches, and see a diff for each file. Git actions ask you to confirm first.
+- **Animated tabs.** Switching tabs animates, and you can reorder the tabs and split the right sidebar.
+- **A right-click menu on text.** Right-click text in a note, a file or a diff to use it.
+
+### Fixed
+- Long diff lines now wrap inside the pane instead of panning sideways.
+
+## 1.1.0
+
+### New
+- **Quieter alerts.** The needs-you card is skipped for the pane you are looking at.
+
+## 1.0.0
+
+### New
+- **Your Obsidian vault in Herdr.** Notes sits in a right sidebar and opens your vault.
+- **A command palette.** Press ⌘K to search and run commands, and send a note to an agent.
+- **A note graph and agent context.** The Notes panel shows the local graph of a note and the context of an agent.
+- **Eight themes.** Themes follow Herdr, with light variants.
+- **Window glass.** A glass window with desktop blur, with a switch in Settings.
+- **Archive and Restore.** Hide spaces and agents in an Archived section, and archive or restore them from the ⌘K palette.
+- **Agent toast cards.** Cards tell you when an agent needs you. Close a card with the X, or go to the agent from an error.
+- **Usage.** See usage for Kiro and Grok, and a context ring for each agent.
+- **A new sidebar.** Settings in the palette, and a key to jump to the next blocked agent.
+- **Files and Changes together.** Open them side by side, next to Search.
+- **Notes.** A right-click menu in the vault tree, and a mark on notes changed outside Herdsidian.
+
+### Fixed
+- Links inside code are ignored, and the vault watcher is more robust.
+- The key hints always show on the space rows.
+- Kiro credits are read from messages.jsonl.

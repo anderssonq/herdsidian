@@ -7,6 +7,8 @@
 export const SETTING_DEFAULTS = { keyHints: "modifier", usageInStatus: true, contextInSidebar: true };
 export const KEY_HINT_VALUES = ["modifier", "always", "off"];
 export const SIDEBAR_TABS = ["notes", "files", "changes", "git"];
+export const TAB_LABELS = { notes: "Notes", files: "Files", changes: "Changes", git: "Git" };
+export const TAB_ICONS = { notes: "file-text", files: "files", changes: "git-compare", git: "git-branch" };
 
 export const nextKeyHints = (v) => KEY_HINT_VALUES[(KEY_HINT_VALUES.indexOf(v) + 1) % KEY_HINT_VALUES.length];
 export const keyHintLabel = (v) => ({ modifier: "On hover", always: "Always", off: "Off" })[v];
@@ -28,13 +30,14 @@ export function readSettings(raw) {
 // Whether row `id` shows its key: every row for "always", the hovered one for "modifier".
 export const showKeyHint = (hints, hoveredId, id) => hints === "always" || (hints === "modifier" && hoveredId === id);
 
-const cap = (s) => s[0].toUpperCase() + s.slice(1);
-
 // The Settings rows of the palette's Settings tab: [{ title, rows }].
 // `glass`: true or false for the window glass of the shown layout (glass.js), null when unknown (no row).
-export function settingSections({ settings, sidebarHidden, sidebarRail, sidebarTab, glass = null }) {
-  const tab = SIDEBAR_TABS.includes(sidebarTab) ? sidebarTab : "notes";
-  const nextTab = SIDEBAR_TABS[(SIDEBAR_TABS.indexOf(tab) + 1) % SIDEBAR_TABS.length];
+// `hiddenTabs`: a normalized hidden list; the tab row cycles through the enabled tabs only.
+export function settingSections({ settings, sidebarHidden, sidebarRail, sidebarTab, glass = null, hiddenTabs = [] }) {
+  const shown = SIDEBAR_TABS.filter((id) => !(hiddenTabs ?? []).includes(id));
+  const enabled = shown.length ? shown : SIDEBAR_TABS; // never none: a bad list must not empty the row
+  const tab = enabled.includes(sidebarTab) ? sidebarTab : enabled[0];
+  const nextTab = enabled[(enabled.indexOf(tab) + 1) % enabled.length];
   const general = [{
     id: "key-hints", label: "Key hints", detail: keyHintLabel(settings.keyHints),
     action: { type: "setting", name: "keyHints", value: nextKeyHints(settings.keyHints) },
@@ -49,10 +52,13 @@ export function settingSections({ settings, sidebarHidden, sidebarRail, sidebarT
     id: "right-sidebar", label: "Right sidebar", detail: sidebarHidden ? "Hidden" : "Shown",
     keycap: null, // ⌘⇧O selects Notes; it does not toggle the sidebar
     action: { type: "run", name: "layout.toggle", args: { id: "herdsidian" } },
-  }, {
-    id: "sidebar-tab", label: "Right sidebar tab", detail: cap(tab),
-    action: { type: "run", name: `herdsidian-tabs.${nextTab}`, args: {} },
   }];
+  if (enabled.length > 1) {
+    layout.push({
+      id: "sidebar-tab", label: "Right sidebar tab", detail: TAB_LABELS[tab],
+      action: { type: "run", name: `herdsidian-tabs.${nextTab}`, args: {} },
+    });
+  }
   if (!sidebarHidden) {
     layout.push({
       id: "sidebar-width", label: "Sidebar width", detail: sidebarRail ? "Rail" : "Expanded",

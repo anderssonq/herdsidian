@@ -150,6 +150,13 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
    The rail (44 px) shows one icon per tab.
    The key of the tab already shown hides the sidebar. The palette row "Right sidebar tab"
    cycles the tabs.
+   Hide tabs: `⌘K` → Settings → **Sidebar tabs** (Shown / Hidden; at least one stays shown).
+   The list is `shared("herdsidian.sidebar-hidden")`, a bare array of tab ids written by the
+   palette copy; every reader resolves it with `resolveSidebar`. A hidden tab is not drawn,
+   has no rail icon and no key; hiding the current tab selects the first shown one.
+   Welcome and What's new: the toolbar copy opens a window once per install (welcome) and once
+   per update (notes since `lastSeen`), from `shared("herdsidian.release")` =
+   `{ welcomed, lastSeen }`. `⌘K` → Settings → **Help** opens both again.
    The edge drags up to 760 px. Switching tabs animates: the selected pill slides 180 ms
    `ease-out` (`left` and `width`), and the new tab's body fades in and slides 8 px over
    160 ms `ease-out`. The active pill of the pane tab bar slides 180 ms `ease-out`.
@@ -827,6 +834,14 @@ Look (layout root):
 - Clicks in Settings → Look are saved in `layouts/.state/` and win over the
   layout file. If `terminal_opacity` or the pane look is not what the file
   says, check `herdr-app status` and re-save the layout file.
+
+## Release steps
+
+1. Add the version at the top of `RELEASES` in `lib/release.js` (newest first), and copy the
+   file to its mod copies as lint requires.
+2. Add its `## x.y.z` entry at the top of `CHANGELOG.md`, in the same order as `RELEASES`.
+3. Copy it: `cp CHANGELOG.md mods/herdsidian/CHANGELOG.md`.
+4. `npm run lint` and `npm test` pass, then tag `v<version>`.
 
 ## Done when
 

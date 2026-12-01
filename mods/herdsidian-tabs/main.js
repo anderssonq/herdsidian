@@ -12,7 +12,8 @@ import { gutterColor, gutterOf, syncGutter } from "./glass.js";
 import { dot, glow, headerDots, icon } from "./ui.js";
 import { find } from "./layout.js";
 import { SIDEBAR_TABS, keyHint, showKeyHint } from "./keys.js";
-import { SIDEBAR_STORE, readSidebar, routeTab } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, readHidden, resolveSidebar, routeTab } from "./sidebar.js";
+import { RELEASE_STORE, hasLegacyStores, releaseGate, releaseOverlay } from "./release.js";
 import { settings as herdsidianSettings } from "./settings.js"; // herdr has its own settings()
 import { pillBox, pillSnap } from "./pill.js";
 
@@ -34,6 +35,7 @@ export default class Tabs extends View {
     this.gutter = null; // window glass on: "<layout>\n<gutter color>" the layout file should have, else null
     this.gutterShown = null; // the gutter color layout() had on the last frame
     this.gutterBusy = false;
+    this.gateQueued = false; // the start gate runs once per copy (ADR-0012)
     // keys.json "layout:herdsidian": cmd-shift-e / cmd-shift-g / cmd-shift-h / cmd-shift-o -> herdsidian-tabs.files | changes | git | notes.
     // The palette rows run the same commands.
     cx.spawn(async (cx) => {
@@ -46,12 +48,29 @@ export default class Tabs extends View {
   }
 
   // The sidebar block hides on its own tab, shows when hidden, and only switches tab otherwise.
+  // A hidden tab's key does nothing. When the stored tab is hidden, the drawn tab is the first enabled one.
   route(want) {
     const block = find(layout(), "herdsidian");
     const stored = shared(SIDEBAR_STORE);
-    const r = routeTab({ hidden: !block || Boolean(block.hidden), tab: readSidebar(stored).tab }, want);
+    const hiddenRaw = shared(SIDEBAR_HIDDEN_STORE);
+    if (readHidden(hiddenRaw).includes(want)) return;
+    const drawn = resolveSidebar(stored, shared(SIDEBAR_LAYOUT_STORE), hiddenRaw).tab;
+    const r = routeTab({ hidden: !block || Boolean(block.hidden), tab: drawn }, want);
     if (r.tab !== stored?.tab) setShared(SIDEBAR_STORE, { tab: r.tab });
     for (const [name, args] of r.commands) run(name, args);
+  }
+
+  // The start gate: once per copy, after the first render that finds the herdsidian block (hidden or not).
+  // Deferred one turn; read, decide, write the record and open the window in one synchronous turn, record first.
+  checkRelease(cx) {
+    if (this.gateQueued || !find(layout(), "herdsidian")) return;
+    this.gateQueued = true;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      const gate = releaseGate({ record: shared(RELEASE_STORE), existing: hasLegacyStores(shared) });
+      if (gate.record) setShared(RELEASE_STORE, gate.record);
+      if (gate.open) openOverlay(releaseOverlay(gate.open));
+    });
   }
 
   // Window glass on: the gutter around the panes is the sidebar's glass sheet, written in the layout file as
@@ -87,6 +106,7 @@ export default class Tabs extends View {
     const t = theme();
     const k = tokens(t);
     this.keepGutter(t, shared("layout"), cx);
+    this.checkRelease(cx);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const stop = (_e, cx) => cx.stop_propagation();

@@ -6,7 +6,7 @@ import { theme, shared, setShared, closeOverlay, props } from "herdr";
 import { tokens, RADIUS } from "./tokens.js";
 import { MENU } from "./actions.js";
 import { SIDEBAR_TABS } from "./keys.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, readSidebar, readSidebarLayout, resolveSplit } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, readSidebarLayout, resolveSidebar } from "./sidebar.js";
 
 const LABELS = { "open-below": "Open below", "close-below": "Close below" };
 
@@ -28,15 +28,15 @@ export class TabMenu {
   // Herdr's close hook (forwarded by Notes): nothing is pending here.
   closed() {}
 
-  // Both stores are read again: the tab may have become the top since the menu opened.
+  // The stores are read again: the tab may have become the top, or been hidden, since the menu opened.
   choose() {
-    const top = readSidebar(shared(SIDEBAR_STORE)).tab;
+    const { tab: top, bottom, hidden } = resolveSidebar(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE));
     const stored = readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE));
     // Close only when this tab is still the bottom one: a stale menu must not close another pair.
     if (this.op === "close-below") {
-      if (resolveSplit(top, stored.split).bottom === this.tab) setShared(SIDEBAR_LAYOUT_STORE, { ...stored, split: null });
+      if (bottom === this.tab) setShared(SIDEBAR_LAYOUT_STORE, { ...stored, split: null });
     }
-    else if (SIDEBAR_TABS.includes(this.tab) && this.tab !== top) setShared(SIDEBAR_LAYOUT_STORE, { ...stored, split: { top, below: this.tab } });
+    else if (SIDEBAR_TABS.includes(this.tab) && !hidden.includes(this.tab) && this.tab !== top) setShared(SIDEBAR_LAYOUT_STORE, { ...stored, split: { top, below: this.tab } });
     this.close();
   }
 

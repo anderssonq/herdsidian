@@ -8,7 +8,7 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, readTextFile, watchFolder, shared, setShared } from "herdr";
 import { RADIUS, tokens, diffTokens } from "./tokens.js";
 import { location } from "./files-view.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, shownTabs } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
 import { DiffPane } from "./diff-pane.js";
 import { emptyFor, cleanState } from "./empty-state-view.js";
@@ -151,13 +151,14 @@ export class ChangesTab {
 
   // Shows the file in the Files tab. The preview is made on that tab's next render.
   open(root, path, cx) {
-    this.host.selectTab("files");
+    // An explicit false: Files is hidden, so nothing is selected and nothing is opened. Other returns count as yes.
+    if (this.host.selectTab("files") === false) return;
     this.host.files().open(`${root}/${path}`, cx);
   }
 
   // The watch applied a read: work only while this tab is the one shown; otherwise the next render catches up.
   applied(cx) {
-    if (shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE)).includes("changes")) this.sync(cx);
+    if (shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes")) this.sync(cx);
   }
 
   // Three cheap compares against the watch; each read it starts runs in a task.

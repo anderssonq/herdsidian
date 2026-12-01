@@ -3,7 +3,8 @@
 import { base } from "./notes.js";
 import { matchNotes, canSend, contextNotes, findEntry, autoLinks, deliveryText } from "./context.js";
 import { sendToasts } from "./send.js";
-import { keyHint, settingSections } from "./keys.js";
+import { keyHint, settingSections, SIDEBAR_TABS, TAB_LABELS } from "./keys.js";
+import { HERDSIDIAN_VERSION } from "./release.js";
 import { FAMILIES, cardColors } from "./theme-pick.js";
 import { readArchive } from "./archive.js";
 
@@ -113,12 +114,12 @@ export const agentSig = (agents) => agents
   .join("\n");
 
 // The list memo key: everything buildList and commandList read.
-export function modelKey({ query, tab, notes, notesError, doc, linking, starter, agents, order, layoutName, bindings, hasList, settings, sidebarHidden, sidebarRail, sidebarTab, themes, family, appearance, archived, glass = null }) {
+export function modelKey({ query, tab, notes, notesError, doc, linking, starter, agents, order, layoutName, bindings, hasList, settings, sidebarHidden, sidebarRail, sidebarTab, themes, family, appearance, archived, glass = null, hiddenTabs = [] }) {
   return [
     query, tab, notes, notesError, doc, linking, starter, agentSig(agents),
     JSON.stringify(order ?? null), layoutName, JSON.stringify(bindings), hasList,
     JSON.stringify(settings ?? null), sidebarHidden, sidebarRail, sidebarTab,
-    JSON.stringify(themes ?? null), family, appearance, JSON.stringify(archived ?? null), glass,
+    JSON.stringify(themes ?? null), family, appearance, JSON.stringify(archived ?? null), glass, hiddenTabs.join(","),
   ];
 }
 
@@ -155,7 +156,7 @@ function archiveCommands({ store, space, agent }) {
 
 // The palette's own commands. action: run | link | request | archive. `archive` ({ store, agent }) adds the
 // archive commands after the others; without it the list is what it always was.
-export function commandList({ vault, sidebarHidden, sidebarTab, space, starter, bindings, layoutName, archive }) {
+export function commandList({ vault, sidebarHidden, sidebarTab, space, starter, bindings, layoutName, archive, hiddenTabs = [] }) {
   const hint = (action) => keyHint(bindings, action, layoutName);
   const out = [];
   if (vault && space) {
@@ -168,10 +169,12 @@ export function commandList({ vault, sidebarHidden, sidebarTab, space, starter, 
     });
   }
   // "Hide" only when pressing it would hide the sidebar: it is shown and already on its Notes tab.
-  out.push({
-    id: "notes", label: !sidebarHidden && sidebarTab === "notes" ? "Hide Notes" : "Show Notes", hint: hint("herdsidian-tabs.notes"),
-    action: { type: "run", name: "herdsidian-tabs.notes", args: {} },
-  });
+  if (!hiddenTabs.includes("notes")) {
+    out.push({
+      id: "notes", label: !sidebarHidden && sidebarTab === "notes" ? "Hide Notes" : "Show Notes", hint: hint("herdsidian-tabs.notes"),
+      action: { type: "run", name: "herdsidian-tabs.notes", args: {} },
+    });
+  }
   if (!vault) {
     out.push({ id: "vault", label: "Choose vault…", hint: null, action: { type: "request", op: "choose-vault" } });
   }
@@ -203,6 +206,33 @@ export function paletteSettings(inputs) {
   };
   return [{ title: "Theme", rows: themeRows }, { title: "Appearance", rows: [appearanceRow] }, ...settingSections(inputs)];
 }
+
+// One row per tab, in `tabs` order: a press shows or hides it. The only enabled tab says it stays shown.
+export function tabRows({ hiddenTabs = [], tabs = SIDEBAR_TABS, labels = TAB_LABELS }) {
+  const enabled = tabs.filter((id) => !hiddenTabs.includes(id));
+  return tabs.map((id) => {
+    const hidden = hiddenTabs.includes(id);
+    const last = !hidden && enabled.length === 1;
+    return {
+      id: `tab-${id}`, label: labels[id], detail: hidden ? "Hidden" : last ? "Shown · At least one tab stays shown" : "Shown",
+      action: { type: "tab", id },
+    };
+  });
+}
+
+// The sections after paletteSettings: which sidebar tabs show, and the Help rows (welcome, what's new).
+export function moreSettings({ hiddenTabs = [] }) {
+  return [
+    { title: "Sidebar tabs", rows: tabRows({ hiddenTabs }) },
+    { title: "Help", rows: [
+      { id: "help-welcome", label: "Welcome", detail: "", closes: true, action: { type: "help", page: "welcome" } },
+      { id: "help-notes", label: "What's new", detail: `v${HERDSIDIAN_VERSION}`, closes: true, action: { type: "help", page: "notes" } },
+    ] },
+  ];
+}
+
+// The whole Settings tab: paletteSettings, then the sections above.
+export const settingsTab = (inputs) => [...paletteSettings(inputs), ...moreSettings(inputs)];
 
 // The target space's context: { where, linked: Set, contextPaths }. target = { agent, space, liveIds? }.
 export function scene({ doc, target, vault, cwd, auto, all, home }) {

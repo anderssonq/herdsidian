@@ -12,10 +12,11 @@ import { alpha, tokens, RADIUS } from "./tokens.js";
 import { find } from "./layout.js";
 import { headerDots, keycap } from "./ui.js";
 import { iconButton } from "./icon-button.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_WIDTH, readSidebar, readSidebarLayout, moveTab, resolveSplit, splitMenu,
-  restoreWidth } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_WIDTH, readSidebarLayout, readHidden, resolveSidebar,
+  moveTab, splitMenu, restoreWidth } from "./sidebar.js";
 import { tabControl, railTabs, changeCount, tabTips, tabsWidth, bodyFrame, splitFrame } from "./sidebar-view.js";
 import { TabMenu } from "./sidebar-menu-view.js";
+import { ReleaseWindow } from "./release-view.js";
 import { stepMotion } from "./sidebar-motion.js";
 import { dragStep, outside } from "./sidebar-drag.js";
 import { placeMenu } from "./actions.js";
@@ -69,10 +70,16 @@ const narrow = () => (width() ?? Infinity) < SIDEBAR_WIDTH.narrow;
 
 // The layout store with some fields changed: always the whole normalized object, in one write (plan, Stores).
 const setLayout = (patch) => setShared(SIDEBAR_LAYOUT_STORE, { ...readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE)), ...patch });
-// The pair that matches the stored tab (plan Decision 2), from fresh reads; nothing when it already matches.
-const fixSplit = () => {
-  const { fix } = resolveSplit(readSidebar(shared(SIDEBAR_STORE)).tab, readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE)).split);
-  if (fix) setLayout({ split: fix });
+// What the sidebar draws, from the three stores (ADR-0011): every read of the tab, the order and the split goes here.
+const sidebar = () => resolveSidebar(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE));
+const isHiddenTab = (id) => readHidden(shared(SIDEBAR_HIDDEN_STORE)).includes(id);
+// Puts the stores right, from fresh reads: a hidden stored tab, a pair with a hidden tab, or a pair that does not match
+// the stored tab (plan Decision 2). Nothing when they already agree.
+const repairSidebar = () => {
+  const { repair } = sidebar();
+  if (!repair) return;
+  if ("tab" in repair) setShared(SIDEBAR_STORE, { tab: repair.tab });
+  if ("split" in repair) setLayout({ split: repair.split });
 };
 
 // Folders and .md files of one folder, folders first.
@@ -87,11 +94,11 @@ async function directory(path) {
 
 export default class Notes extends View {
   init(_props, cx) {
-    // The palette, the tree's menu and dialogs, the sidebar tab menu and the text menu are copies of this mod: they
-    // start none of the Notes work below.
+    // The palette, the tree's menu and dialogs, the sidebar tab menu, the text menu and the welcome / What's new
+    // window are copies of this mod: they start none of the Notes work below.
     if (props()?.overlay) {
       this.overlay = props().vaultSurface ? new VaultSurface(cx) : props().sidebarMenu ? new TabMenu(cx)
-        : props().textMenu ? new TextMenu(cx) : new Palette(cx);
+        : props().textMenu ? new TextMenu(cx) : props().release ? new ReleaseWindow(cx) : new Palette(cx);
       return;
     }
     // No vault until one is chosen: the panel asks for it.
@@ -100,7 +107,13 @@ export default class Notes extends View {
     this.pathEpoch = 0; this.moving = false; this.actions = new VaultActions(this); this.textMenus = new TextMenus(this); this.readSel = null;
     // What the Files and Changes tab objects (Files made in init, Changes on its first render) may call back.
     // A tab picked here also fixes the split pair at once, so a swap is never drawn from a stale pair.
-    const selectTab = (tab) => { setShared(SIDEBAR_STORE, { tab }); fixSplit(); };
+    // A hidden tab is refused: false and no write, so the caller stops (plan Decision 6); else true.
+    const selectTab = (tab) => {
+      if (isHiddenTab(tab)) return false;
+      setShared(SIDEBAR_STORE, { tab });
+      repairSidebar();
+      return true;
+    };
     this.host = { cx, selectTab, files: () => this.tabBody("files"), vault: () => this.vault, changes: () => this.changesWatch,
       textMenu: (event, cx, model) => this.textMenus.open(event, cx, model) };
     // The tab bar: the last motion step, the drag state, the measured control width and its pointer handlers.
@@ -147,7 +160,8 @@ export default class Notes extends View {
         if (c === "save") this.save(false, cx);
         if (c === "mode" && this.note) this.setMode(this.mode === "read" ? "edit" : "read");
         // Links the open note; with none open, opens the picker without taking the keyboard (none in the rail).
-        if (c === "link") { if (this.note) this.linkCurrent(cx); else if (!narrow()) this.openPicker(cx, false); }
+        // Nothing while Notes is hidden: the picker lives in its tab (AC12).
+        if (c === "link" && !isHiddenTab("notes")) { if (this.note) this.linkCurrent(cx); else if (!narrow()) this.openPicker(cx, false); }
         // ⌘↵ (keys.json "mod:herdsidian"): the Send to agent button's action; it pastes, never submits (ADR-0002).
         if (c === "send") this.send(cx);
         // From ⌘K → Settings → Layout: Notes width.
@@ -545,9 +559,11 @@ export default class Notes extends View {
   }
 
   // A right-click on a segment: Open below or Close below in a popup copy of this mod, nothing on the top tab (AC20).
+  // Nothing for a hidden tab, or when one tab alone is enabled: there is no other tab to open below (AC7).
   tabMenu(id, e, cx) {
     cx.stop_propagation();
-    const { top, bottom } = resolveSplit(readSidebar(shared(SIDEBAR_STORE)).tab, readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE)).split);
+    const { tab: top, bottom, order } = sidebar();
+    if (order.length < 2 || !order.includes(id)) return;
     const item = splitMenu(id, top, bottom);
     if (!item) return;
     const place = placeMenu(e.position, 1, globalThis.window?.viewport_size?.(), settings()?.zoom);
@@ -564,13 +580,14 @@ export default class Notes extends View {
     cx.notify();
   }
 
+  // `order` holds the enabled tabs only: the two Notes actions go with Notes when it is hidden (AC12).
   rail(t, tab, order) {
-    const k = tokens(t);
+    const k = tokens(t), notes = order.includes("notes");
     return v_flex().id("herdsidian").size_full().pt(8).gap(4).items_center().bg(k.glass)
       .child(iconButton("notes-expand", t, "panel-right", "Expand sidebar", () => this.collapse()))
-      .children(railTabs(t, k, { tab, order, onSelect: (id) => { this.host.selectTab(id); this.collapse(); } }))
-      .when(Boolean(this.vault), (el) => el.child(iconButton("notes-search-rail", t, "search", "Find a note", (_e, cx) => this.toggleSearch(cx))))
-      .when(!this.note, (el) => el.child(iconButton("notes-new-rail", t, "square-pen", "New note", (_e, cx) => { this.collapse(); this.newNote(cx); })));
+      .children(railTabs(t, k, { tab, order, onSelect: (id) => { if (this.host.selectTab(id) !== false) this.collapse(); } }))
+      .when(notes && Boolean(this.vault), (el) => el.child(iconButton("notes-search-rail", t, "search", "Find a note", (_e, cx) => this.toggleSearch(cx))))
+      .when(notes && !this.note, (el) => el.child(iconButton("notes-new-rail", t, "square-pen", "New note", (_e, cx) => { this.collapse(); this.newNote(cx); })));
   }
 
   chooseVault(cx) {
@@ -884,29 +901,29 @@ export default class Notes extends View {
     if (this.overlay) return this.overlay.render(cx);
     this.handleShared(cx);
     const t = theme();
-    const tab = readSidebar(shared(SIDEBAR_STORE)).tab, stored = readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE));
-    // The bottom tab is derived from the pair (plan Decision 2), so this render already draws a swap.
-    const { bottom, fix } = resolveSplit(tab, stored.split);
-    // Another mod wrote { tab }: the pair is written after this render, from fresh reads.
-    if (fix) cx.spawn(async (cx) => { await cx.sleep(0); fixSplit(); });
+    // The tab, the enabled order and the bottom tab are resolved (plan Decision 1), so this render already draws a
+    // swap, and never a hidden tab, whatever the stores say.
+    const { tab, bottom, order, splitTop, repair } = sidebar();
+    // Another mod wrote { tab } or the hidden list: the stores are put right after this render, from fresh reads.
+    if (repair) cx.spawn(async (cx) => { await cx.sleep(0); repairSidebar(); });
     const rail = narrow(), shown = bottom ? [tab, bottom] : [tab];
     // The Git tab in neither section: its card goes and its next show reloads (AC17, AC45, AC28). No command runs.
     if (!shown.includes("git") || rail) this.gitTab?.left();
     // The name prompt lives in the Notes tab: it closes when Notes is not shown (no cx here: render may not notify).
     if (this.actions.naming && !shown.includes("notes")) this.actions.closeNoteName();
-    const step = stepMotion(this.motion, { top: tab, shown, order: stored.order, wide: !rail, width: rail ? null : this.tabsPx ?? tabsWidth(width()) });
+    const step = stepMotion(this.motion, { top: tab, shown, order, wide: !rail, width: rail ? null : this.tabsPx ?? tabsWidth(width()) });
     this.motion = step.state;
     // The first render of a switch draws the start values; one more render draws the end ones (plan Decision 4).
     if (step.again) cx.spawn(async (cx) => { await cx.sleep(0); cx.notify(); });
-    if (rail) return this.rail(t, tab, stored.order);
+    if (rail) return this.rail(t, tab, order);
     const k = tokens(t);
     const frame = (id) => bodyFrame(id, id === "notes" ? this.notesTab(t, cx) : this.tabBody(id).render(t, cx), step.body);
     const body = bottom
-      ? splitFrame(t, k, { top: { tab, frame: frame(tab) }, bottom: { tab: bottom, frame: frame(bottom) }, splitTop: stored.splitTop,
+      ? splitFrame(t, k, { top: { tab, frame: frame(tab) }, bottom: { tab: bottom, frame: frame(bottom) }, splitTop,
         // on_resize sizes are window px (plan R5); only the top panel's height is stored.
         onResize: (sizes) => {
           const top = sizes?.[0] / zoomOf();
-          if (Number.isFinite(top) && top !== stored.splitTop) setLayout({ splitTop: top });
+          if (Number.isFinite(top) && top !== splitTop) setLayout({ splitTop: top });
         },
         onClose: (_e, cx) => { setLayout({ split: null }); cx.notify(); } })
       : frame(tab);
@@ -916,7 +933,8 @@ export default class Notes extends View {
         .child(headerDots(k, "herdsidian", blockX()))
         .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), tips: tabTips(keys(), shared("layout"), herdsidianSettings().keyHints),
           onSelect: (id, cx) => { this.host.selectTab(id); cx.notify(); },
-          order: stored.order, pillTab: step.pillTab, width: step.state.width, slide: step.slide, drag: this.tabDrag, on: this.tabOn }))
+          // The pill's old slot may be a tab hidden since: then it sits on the drawn tab.
+          order, pillTab: order.includes(step.pillTab) ? step.pillTab : tab, width: step.state.width, slide: step.slide, drag: this.tabDrag, on: this.tabOn }))
         .child(iconButton("notes-collapse", t, "panel-right", "Collapse to rail", () => this.collapse())))
       .child(body);
   }
