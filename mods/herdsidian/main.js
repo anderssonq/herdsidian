@@ -558,16 +558,15 @@ export default class Notes extends View {
     if (move || state?.from !== before?.from || state?.over !== before?.over) cx.notify();
   }
 
-  // A right-click on a segment: Open below or Close below in a popup copy of this mod, nothing on the top tab (AC20).
-  // Nothing for a hidden tab, or when one tab alone is enabled: there is no other tab to open below (AC7).
+  // A right-click on a segment: the split row (Open below or Close below, none on the top tab) and Hide tab, in a popup
+  // copy of this mod. Nothing for a hidden tab, or when one tab alone is enabled: it cannot be hidden (AC7, AC33).
   tabMenu(id, e, cx) {
     cx.stop_propagation();
     const { tab: top, bottom, order } = sidebar();
     if (order.length < 2 || !order.includes(id)) return;
     const item = splitMenu(id, top, bottom);
-    if (!item) return;
-    const place = placeMenu(e.position, 1, globalThis.window?.viewport_size?.(), settings()?.zoom);
-    openOverlay({ mod: "herdsidian", kind: "popup", frame: "none", ...place, props: { sidebarMenu: { tab: id, op: item.op } } });
+    const place = placeMenu(e.position, item ? 2 : 1, globalThis.window?.viewport_size?.(), settings()?.zoom);
+    openOverlay({ mod: "herdsidian", kind: "popup", frame: "none", ...place, props: { sidebarMenu: { tab: id, op: item?.op ?? null } } });
   }
 
   // The search box comes and goes; hiding it clears the search.
