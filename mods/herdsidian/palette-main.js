@@ -20,7 +20,7 @@ import { find } from "./layout.js";
 import { flipGlass, isGlass } from "./glass.js";
 import { settings, setSetting } from "./settings.js";
 import { themeCalls, selectedFamily, parseAppearance } from "./theme-pick.js";
-import { SIDEBAR_STORE, SIDEBAR_WIDTH, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, resolveSidebar, readHidden } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_WIDTH, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, resolveSidebar, readHidden, fullState, fullOff } from "./sidebar.js";
 import { applyHide } from "./hidden-write.js";
 import { HERDSIDIAN_VERSION, releaseOverlay } from "./release.js";
 import { paletteCard, PLACEHOLDER, linkPlaceholder } from "./palette-view.js";
@@ -143,8 +143,8 @@ export class Palette {
         if (tree?.window_blur === undefined) this.glass = null;
         else {
           const on = !isGlass(tree);
-          // On, the gutter around the panes takes the theme's glass sheet; the toolbar keeps it in step
-          // with the theme after that.
+          // On, the gutter around the panes takes the theme's glass sheet; the toolbar, or the router copy
+          // in full width, keeps it in step with the theme after that.
           await writeTextFile(path, JSON.stringify(flipGlass(tree, theme()), null, 2) + "\n", text);
           this.glass = on;
         }
@@ -181,6 +181,7 @@ export class Palette {
     if (!row || this.saving) return;
     if (row.kind === "note") return this.linking ? this.link(row, cx) : this.openNote(row);
     if (row.kind === "agent") {
+      this.leaveFull();
       this.close();
       if (row.agent.pane) run("pane.focus", { pane: row.agent.pane });
       else run("agent.focus", { terminal: row.agent.address });
@@ -198,7 +199,10 @@ export class Palette {
       else if (change.type === "tab") this.toggleHidden(change.id);
       // What's new shows the installed version's notes (plan contract: palette-main `activate`).
       else if (change.type === "help") openOverlay(releaseOverlay(change.page === "notes" ? { page: "notes", versions: [HERDSIDIAN_VERSION] } : { page: "welcome" }));
-      else run(change.name, change.args);
+      else {
+        if (change.name === "layout.toggle" && change.args?.id === "herdsidian") this.leaveFull();
+        run(change.name, change.args);
+      }
       if (row.setting.closes) return this.close();
       cx.notify();
       return;
@@ -209,6 +213,15 @@ export class Palette {
     this.close();
     if (action.type === "archive") return this.archive(action);
     run(action.name, action.args);
+  }
+
+  // Full width ends before the sidebar is hidden, an agent is focused or a note is sent: the exit commands, then the
+  // record goes.
+  leaveFull() {
+    const tree = layout(), raw = shared(SIDEBAR_FULL_STORE);
+    if (!fullState(tree, raw).on) return;
+    for (const [name, args] of fullOff(tree, raw).commands) run(name, args);
+    setShared(SIDEBAR_FULL_STORE, null);
   }
 
   // One press on a "Sidebar tabs" row: the stores are read now, and the writes (hidden list, then the stored
@@ -298,7 +311,9 @@ export class Palette {
           notify({ title: next.title, level: next.level });
           return cx.notify();
         }
-        if (next.type === "send") sendText(cx, this.guard, next, deps, () => next.onDone(this.dead));
+        if (next.type !== "send") return;
+        this.leaveFull(); // Full width hides the agent's terminal: leave it before the focus and the paste.
+        sendText(cx, this.guard, next, deps, () => next.onDone(this.dead));
       });
     } catch (e) {
       this.checking = false; // Never leave Send stuck on "Sending…".
@@ -373,11 +388,13 @@ export class Palette {
     const current = settings();
     const bindings = keys(), layoutName = shared("layout"), order = shared("guide-agents.order");
     const themeList = themes(), family = selectedFamily(herdrSettings()), appearance = this.appearance;
+    const fs = fullState(tree, shared(SIDEBAR_FULL_STORE));
+    const full = !sidebarHidden && fs.can ? fs.on : null;
     const archived = shared(ARCHIVE_KEY), hiddenTabs = readHidden(shared(SIDEBAR_HIDDEN_STORE));
     const inputs = modelKey({
       query: this.query, tab, notes: this.notes, notesError: this.notesError, doc: this.doc, linking: this.linking,
       starter: this.starter, agents: live, order, layoutName, bindings, hasList, settings: current,
-      sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, archived, glass: this.glass, hiddenTabs,
+      sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, archived, glass: this.glass, hiddenTabs, full,
     });
     if (this.memo && sameKey(this.memo.inputs, inputs)) return this.memo;
 
@@ -391,7 +408,7 @@ export class Palette {
       contextPaths: sc.contextPaths, agents: live, commands, hintFor: (address) => agentHint(address, order, bindings, layoutName, hasList),
       rankedNotes: this.rankedFor(tab, sc),
       settings: settingsTab({
-        settings: current, sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, glass: this.glass, hiddenTabs,
+        settings: current, sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, glass: this.glass, hiddenTabs, full,
       }),
     });
     this.memo = { inputs, tab, scene: sc, list };

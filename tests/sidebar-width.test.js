@@ -121,7 +121,8 @@ const EXPECTED_LAYOUT = {
       hidden: true,
       size: { px: 380 },
       min: 44,
-      max: 760,
+      max: 10000,
+      window_drag: true,
       content: { mod: "herdsidian" },
     },
   ],
@@ -130,6 +131,14 @@ const EXPECTED_LAYOUT = {
   terminal_padding: [10, 6],
   divider: { width: 1, color: "border" },
   toast: "herdsidian-toast",
+  floating: [
+    {
+      id: "herdsidian-router",
+      content: { mod: "herdsidian-tabs", props: { router: true } },
+      edge: "top",
+      align: "start",
+    },
+  ],
   titlebar: "none",
   traffic_lights: [16, 19],
   theme: "hs_carbon",
@@ -139,7 +148,7 @@ const EXPECTED_LAYOUT = {
   colors: { background: "#00000000" },
 };
 
-test("AC8 the layout's herdsidian block has max 760 and nothing else changed", () => {
+test("AC8 the layout's herdsidian block has max 10000 and nothing else changed", () => {
   const layout = JSON.parse(
     readFileSync(
       new URL("../layouts/herdsidian.json", import.meta.url),
@@ -178,7 +187,9 @@ const CASES = [
   ["760", 760],
   ["160", 160],
   ["159", 380],
-  ["761", 380],
+  ["761", 761],
+  ["10000", 10000],
+  ["10001", 380],
   ["abc", 380],
   ["", 380],
   [undefined, 380],
@@ -209,11 +220,14 @@ test("AC9 the Settings width row does the same: from the rail it runs the expand
   });
 });
 
-test("AC9 the Settings width row restores 500 and falls back to 380 for a stored value over 760", async () => {
+test("AC9 the Settings width row restores 500 and 900 and falls back to 380 for a stored value over 10000", async () => {
   assert.deepEqual(await expandFromRail("500", "command"), [
     ["layout.resize", { id: "herdsidian", px: 500 }],
   ]);
   assert.deepEqual(await expandFromRail("900", "command"), [
+    ["layout.resize", { id: "herdsidian", px: 900 }],
+  ]);
+  assert.deepEqual(await expandFromRail("10001", "command"), [
     ["layout.resize", { id: "herdsidian", px: 380 }],
   ]);
 });

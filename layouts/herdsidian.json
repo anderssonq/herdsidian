@@ -140,7 +140,8 @@
         "px": 380
       },
       "min": 44,
-      "max": 760,
+      "max": 10000,
+      "window_drag": true,
       "content": {
         "mod": "herdsidian"
       }
@@ -157,6 +158,19 @@
     "color": "border"
   },
   "toast": "herdsidian-toast",
+  "floating": [
+    {
+      "id": "herdsidian-router",
+      "content": {
+        "mod": "herdsidian-tabs",
+        "props": {
+          "router": true
+        }
+      },
+      "edge": "top",
+      "align": "start"
+    }
+  ],
   "titlebar": "none",
   "traffic_lights": [
     16,

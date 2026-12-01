@@ -80,6 +80,7 @@ export class TextMenus {
     const agent = view.scene(cx).agent;
     if (!agent) return notify({ title: "No agent focused. Copied: press ⌘V in the agent.", level: "info" });
     const name = agent.program?.name ?? agent.app ?? "the agent";
+    if (!view.sending) view.leaveFullForAgent?.(); // Full width hides the agent's terminal (Notes leaves it).
     if (!sendText(cx, view, { text, address: agent.address, name }, { run, focused, notify })) {
       notify({ title: "Wait for the current send. Copied: press ⌘V in the agent.", level: "info" });
     }

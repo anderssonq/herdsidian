@@ -29,6 +29,10 @@ function rightInset() {
   return find(layout(), "herdsidian")?.size?.px ?? 0;
 }
 
+// The person can see the pane: Herdr is active and the work column is not hidden (full width hides it).
+const workHidden = () => find(layout(), "work")?.hidden === true;
+const seen = () => appWindow()?.active !== false && !workHidden();
+
 const viewportSide = (side) => {
   const n = globalThis.window?.viewport_size?.()?.[side];
   return typeof n === "number" ? n : undefined;
@@ -78,7 +82,7 @@ export default class Toast extends View {
     // Host copy: never forward its own `overlay` prop.
     const s = read();
     const card = cardFrom(p, { panes: panes(), agents: agents(), spaces: spaces() }, Date.now(), s.next ?? 1);
-    if (!watched(card, focused(), appWindow()?.active !== false)) {
+    if (!watched(card, focused(), seen())) {
       save({ ...push(s, card), next: (s.next ?? 1) + 1 });
       sync();
     } else {
@@ -137,9 +141,9 @@ export default class Toast extends View {
   // Sticky cards whose reason is gone (the agent is not blocked any more, the machine is ready) or that the person is
   // looking at (watched: their pane has the focus in the active window).
   unneeded(s) {
-    const focus = focused(), active = appWindow()?.active !== false;
+    const focus = focused(), visibleNow = seen();
     return s.cards.filter((c) => isSticky(c) && !c.leaving && !this.pending.has(c.id)
-      && (!stillNeeded(c, agents(), machines()) || watched(c, focus, active))).map((c) => c.id);
+      && (!stillNeeded(c, agents(), machines()) || watched(c, focus, visibleNow))).map((c) => c.id);
   }
 
   // Herdr inactive: timed cards pause; active again: they resume (unless hovered). Redraws the age labels that changed.
@@ -188,6 +192,7 @@ export default class Toast extends View {
   }
 
   goTo(card, cx) {
+    if (workHidden()) run("herdsidian.full-off", {}); // else the focus lands on a terminal nobody can see
     if (card.action?.name) run(card.action.name, card.action.args ?? {});
     else if (card.key) run("pane.focus", { pane: card.key });
     else run("agent.next", {});
