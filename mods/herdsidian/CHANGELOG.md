@@ -3,7 +3,7 @@
 ## 1.4.0
 
 ### New
-- **Hide the tabs you do not use.** Open the palette (⌘K), go to Settings → Sidebar tabs, and turn a tab off. One tab always stays.
+- **Hide the tabs you do not use.** Open the palette (⌘K), go to Settings → Sidebar tabs, and turn a tab off, or right-click a tab and choose Hide tab. One tab always stays.
 - **A welcome for new users.** A short tour of the right sidebar and the main keys, shown once on first start. Open it again from Settings → Help.
 - **What's new.** Help shows the notes of the installed version. After an update, the notes of the versions in between open once.
 

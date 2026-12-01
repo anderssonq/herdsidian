@@ -20,7 +20,8 @@ import { find } from "./layout.js";
 import { flipGlass, isGlass } from "./glass.js";
 import { settings, setSetting } from "./settings.js";
 import { themeCalls, selectedFamily, parseAppearance } from "./theme-pick.js";
-import { SIDEBAR_STORE, SIDEBAR_WIDTH, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, resolveSidebar, readSidebarLayout, readHidden, toggleHidden } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_WIDTH, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, resolveSidebar, readHidden } from "./sidebar.js";
+import { applyHide } from "./hidden-write.js";
 import { HERDSIDIAN_VERSION, releaseOverlay } from "./release.js";
 import { paletteCard, PLACEHOLDER, linkPlaceholder } from "./palette-view.js";
 import { ARCHIVE_KEY, readArchive, withArchived, withoutArchived, endIndex, restoreIndex } from "./archive.js";
@@ -213,12 +214,7 @@ export class Palette {
   // One press on a "Sidebar tabs" row: the stores are read now, and the writes (hidden list, then the stored
   // tab, then the split) all happen in this turn. A null plan writes nothing. The palette stays open.
   toggleHidden(id) {
-    const layoutRaw = shared(SIDEBAR_LAYOUT_STORE);
-    const plan = toggleHidden(shared(SIDEBAR_STORE), layoutRaw, shared(SIDEBAR_HIDDEN_STORE), id);
-    if (!plan) return;
-    setShared(SIDEBAR_HIDDEN_STORE, plan.hidden);
-    if (plan.tab) setShared(SIDEBAR_STORE, { tab: plan.tab });
-    if ("split" in plan) setShared(SIDEBAR_LAYOUT_STORE, { ...readSidebarLayout(layoutRaw), split: null });
+    applyHide(id);
   }
 
   // Archive or restore the target: the same store and moves as the sidebar buttons, never a close. The store

@@ -229,7 +229,7 @@ test("AC20 splitMenu: Open below on a tab not shown, Close below on the bottom t
 
 // ---- AC20: the right-click menu ----
 
-test("AC20 a right-click on a tab not shown opens a menu with Open below, inside the viewport", async () => {
+test("AC20 a right-click on a tab not shown opens a menu with Open below and Hide tab, inside the viewport", async () => {
   state.viewport = VIEWPORT;
   const { cx, tree } = await mountNotes({ tab: "files", layout: STORED });
   const right = handler(segment(tree, "notes"), "on_mouse_down", "right");
@@ -239,7 +239,7 @@ test("AC20 a right-click on a tab not shown opens a menu with Open below, inside
     "the segment has a right-click handler",
   );
   right(pointer, cx);
-  const placed = placeMenu(pointer.position, 1, VIEWPORT, 1);
+  const placed = placeMenu(pointer.position, 2, VIEWPORT, 1);
   assert.deepEqual(
     state.overlays.map((o) => o.spec),
     [
@@ -280,7 +280,7 @@ test("AC20 on the bottom tab: Close below", async () => {
   );
 });
 
-test("AC20 on the top tab: no menu", async () => {
+test("AC20 on the top tab: a menu with only Hide tab", async () => {
   const { cx, tree } = await mountNotes({ tab: "files", layout: STORED });
   const right = handler(segment(tree, "files"), "on_mouse_down", "right");
   assert.equal(
@@ -289,7 +289,20 @@ test("AC20 on the top tab: no menu", async () => {
     "the top segment has the right-click handler too",
   );
   right(pointer, cx);
-  assert.deepEqual(state.overlays, []);
+  assert.equal(state.overlays.length, 1, "exactly one overlay opens");
+  const { props, height } = state.overlays[0].spec;
+  assert.deepEqual(props, { sidebarMenu: { tab: "files", op: null } });
+  assert.equal(height, placeMenu(pointer.position, 1, VIEWPORT, 1).height);
+  state.props = { overlay: "menu-1", ...props };
+  const popup = new Notes();
+  const popupCx = fakeCx();
+  popup.init({}, popupCx);
+  const menu = popup.render(popupCx);
+  state.props = {};
+  const rows = walk(menu)
+    .map((n) => n.nodeId)
+    .filter((id) => typeof id === "string" && id.startsWith("sidebar-menu-"));
+  assert.deepEqual(rows, ["sidebar-menu-hide"]);
 });
 
 test("AC20 a right-click starts no reorder and selects nothing", async () => {
