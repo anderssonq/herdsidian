@@ -137,7 +137,7 @@ const titles = (tree) => walk(tree).filter((n) => n.nodeId === "section-settings
 
 test("the Settings tab starts with a Theme section of four rows, then Appearance, General and Layout", async () => {
   const { tree } = await mount();
-  assert.deepEqual(titles(tree()), ["Theme", "Appearance", "General", "Layout"]);
+  assert.deepEqual(titles(tree()), ["Theme", "Appearance", "General", "Layout", "Sidebar tabs", "Help"]);
   const ids = rowIds(tree());
   assert.deepEqual(ids.slice(0, 5), ["theme-carbon", "theme-midnight", "theme-catppuccin", "theme-nord", "appearance"]);
   for (const f of FAMILIES) assert.ok(text(row(tree(), `theme-${f.id}`)).includes(f.label));
@@ -252,7 +252,8 @@ const inputs = (over = {}) => ({ settings: { keyHints: "modifier", usageInStatus
 test("General and Layout render the rows of lib's settingSections, in order, after Appearance", async () => {
   const { tree } = await mount();
   const expected = settingSections(inputs()).flatMap((sec) => sec.rows);
-  assert.deepEqual(rowIds(tree()).slice(5), expected.map((r) => r.id));
+  assert.deepEqual(rowIds(tree()).slice(5, 5 + expected.length), expected.map((r) => r.id));
+  assert.deepEqual(rowIds(tree()).slice(5 + expected.length), ["tab-notes", "tab-files", "tab-changes", "tab-git", "help-welcome", "help-notes"]);
   for (const r of expected) {
     const got = text(row(tree(), r.id));
     assert.ok(got.includes(r.label) && got.includes(r.detail), `${r.id}: ${got}`);

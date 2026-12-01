@@ -124,7 +124,9 @@ cp "$repo"/layouts/herdsidian.{json,svg} "$dir/app/layouts/"
 cp "$repo"/themes/hs_*.json "$dir/app/themes/"
 for m in "$repo"/mods/*(/); do rm -rf "$dir/app/mods/${m:t}" && cp -R "$m" "$dir/app/mods/${m:t}"; done
 cp "$repo/keys.json" "$dir/app/keys.json"
-print '{"layout":"herdsidian","frame.welcomed":"finished"}' > "$dir/app/shared.json"
+# herdsidian.release is seeded as seen, so the welcome does not cover recordings.
+version=$(sed -n 's/^export const RELEASES = \["\([^"]*\)".*/\1/p' "$repo/lib/release.js")
+print "{\"layout\":\"herdsidian\",\"frame.welcomed\":\"finished\",\"herdsidian.release\":{\"welcomed\":true,\"lastSeen\":\"$version\"}}" > "$dir/app/shared.json"
 print "{\"last_run\":\"$(herdr-app --version | awk '{print $NF}')\",\"presented\":[]}" > "$dir/app/update-notes.json"
 size=${DEMO_SIZE:-1440x900}
 print "{\"state\":\"windowed\",\"bounds\":[80.0,80.0,${size%x*}.0,${size#*x}.0]}" > "$dir/app/window.json"

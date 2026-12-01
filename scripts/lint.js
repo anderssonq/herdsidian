@@ -60,7 +60,7 @@ for (const m of mods) if (!ours.includes(m) && !shipped.includes(m)) errors.push
 // Shared copies (ADR-0001): every mods/*/<name>.js equals lib/<name>.js, and a mod that
 // imports ./<name>.js has the file. .kit-backup/ and .spec/ are skipped.
 const modFiles = all.filter((p) => relative(root, p).startsWith("mods/"));
-for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "blocked", "agent-files", "archive", "agent-session", "glass"]) {
+for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "blocked", "agent-files", "archive", "agent-session", "glass", "release"]) {
   const canonicalPath = join(root, `lib/${name}.js`);
   let canonical = null;
   try { canonical = readFileSync(canonicalPath, "utf8"); }
@@ -74,6 +74,42 @@ for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "bl
       fail(p, `imports ./${name}.js but the mod has no ${name}.js`);
     }
   }
+}
+
+// The two mods that use the release gate and window each ship their own release.js copy.
+for (const mod of ["herdsidian", "herdsidian-tabs"]) {
+  if (!modFiles.includes(join(root, `mods/${mod}/release.js`))) fail(join(root, `mods/${mod}/release.js`), "missing (copy lib/release.js with cp)");
+}
+
+// Changelog (own regex, not changelog.js): root CHANGELOG.md has `## x.y.z` headings (optional
+// ` - YYYY-MM-DD`), strictly descending, equal to RELEASES of lib/release.js; the mod copy is byte-identical.
+{
+  const changelogPath = join(root, "CHANGELOG.md");
+  let text = null;
+  try { text = readFileSync(changelogPath, "utf8"); }
+  catch { fail(changelogPath, "missing"); }
+  if (text !== null) {
+    const heading = /^## (\d+)\.(\d+)\.(\d+)(?: - \d{4}-\d{2}-\d{2})?\s*$/;
+    const versions = [];
+    for (const line of text.split("\n").filter((l) => l.startsWith("## "))) {
+      const m = heading.exec(line);
+      if (m) versions.push(m.slice(1, 4).map(Number));
+      else fail(changelogPath, `heading must be "## x.y.z" (optionally followed by " - YYYY-MM-DD"), got "${line}"`);
+    }
+    const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+    if (versions.some((v, i) => i > 0 && cmp(versions[i - 1], v) <= 0)) fail(changelogPath, "versions must go down (newest first, no repeats)");
+    let releases = null;
+    try { ({ RELEASES: releases } = await import(join(root, "lib/release.js"))); }
+    catch (e) { fail(join(root, "lib/release.js"), `cannot be imported: ${e.message}`); }
+    if (releases) {
+      const found = versions.map((v) => v.join("."));
+      if (found.join(",") !== releases.join(",")) fail(changelogPath, `headings [${found.join(", ")}] differ from RELEASES [${releases.join(", ")}] in lib/release.js`);
+    }
+  }
+  const copyPath = join(root, "mods/herdsidian/CHANGELOG.md");
+  let copy = null;
+  try { copy = readFileSync(copyPath, "utf8"); } catch {}
+  if (text !== null && copy !== text) fail(copyPath, "differs from CHANGELOG.md (copy it with cp), or is missing");
 }
 
 // Colors in mods come from the theme: no hex literal, no alpha glued to a color string.
@@ -105,9 +141,9 @@ for (const p of modFiles.filter((p) => p.endsWith(".js") && !shared(p))) {
 // 3. The pure files stay testable under node: no herdr, gpui-kit or gpui-base import.
 // 4. Deletes go to the Trash through the host (AC49): no rm, rmdir or unlink in mods/herdsidian.
 // The no-submit rule (2) also covers palette-main.js, palette.js, palette-view.js and send.js.
-const pure = new Set(["notes", "context", "graph", "palette", "send", "actions", "refs", "files-tree", "changes", "fold", "theme-pick", "sidebar", "diff-pane", "git-log", "git-lanes", "git-model", "git-actions", "git-run", "glass"].map((n) => `mods/herdsidian/${n}.js`));
+const pure = new Set(["notes", "context", "graph", "palette", "send", "actions", "refs", "files-tree", "changes", "fold", "theme-pick", "sidebar", "diff-pane", "git-log", "git-lanes", "git-model", "git-actions", "git-run", "glass", "release", "changelog", "welcome"].map((n) => `mods/herdsidian/${n}.js`));
 // Pure files of other mods (checked: none imports herdr, gpui-kit or gpui-base).
-for (const p of ["mods/herdsidian-status/usage-status.js", "mods/herdsidian-status/blocked.js", "mods/guide-agents/blocked.js", "mods/herdsidian-status/agent-files.js", "mods/guide-agents/agent-files.js", "mods/herdsidian-status/usage-month.js", "mods/guide-agents/agent-context.js", "mods/guide-spaces/archive.js", "mods/guide-agents/archive.js", "mods/herdsidian/archive.js", "mods/herdsidian/diff.js", "mods/guide-agents/agent-session.js"]) pure.add(p);
+for (const p of ["mods/herdsidian-status/usage-status.js", "mods/herdsidian-status/blocked.js", "mods/guide-agents/blocked.js", "mods/herdsidian-status/agent-files.js", "mods/guide-agents/agent-files.js", "mods/herdsidian-status/usage-month.js", "mods/guide-agents/agent-context.js", "mods/guide-spaces/archive.js", "mods/guide-agents/archive.js", "mods/herdsidian/archive.js", "mods/herdsidian/diff.js", "mods/guide-agents/agent-session.js", "mods/herdsidian-tabs/release.js"]) pure.add(p);
 const hostImport = /\bfrom\s*["'](herdr|gpui-kit|gpui-base)["']|\bimport\s*["'](herdr|gpui-kit|gpui-base)["']/;
 const paintPath = /(?<!globalThis\.)\bwindow\.paint_path/;
 const submitCall = /terminal\.(send|keys)\b|hc\(\s*\[\s*["'](send|keys)["']|["']enter["']|\btask\s*:/;

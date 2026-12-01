@@ -9,7 +9,7 @@ import { exec, readTextFile, shared, notify } from "herdr";
 import { diffTokens, gitTokens, tokens } from "./tokens.js";
 import { emptyFor } from "./empty-state-view.js";
 import { location } from "./files-view.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, shownTabs } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { DiffPane } from "./diff-pane.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
 import { neighbors, diffKey } from "./diff.js";
@@ -36,7 +36,7 @@ const YES = { pull: "Pull", push: "Push", branch: "Create branch", stash: "Stash
 
 const folderOf = (root) => String(root ?? "").split("/").filter(Boolean).pop() ?? "";
 
-const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE)).includes("git");
+const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("git");
 
 export class GitTab {
   constructor(host) {
@@ -220,6 +220,8 @@ export class GitTab {
   confirm(cx) {
     const card = this.gate.card;
     if (!card) return;
+    // Git hidden while the card was open: close it, run no git command.
+    if (!shownNow()) { this.gate.drop(); cx.notify(); return; }
     this.finish(this.gate.confirm(location(), this.inputOf(card)?.value() ?? ""), cx);
     cx.notify();
   }

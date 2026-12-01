@@ -114,6 +114,13 @@ herdsidian: ~/code/acme-api
   it runs. Pull is fast-forward only and Push never forces. Fetch, Pull and Push reach your
   remotes with your own credentials. A remote repo on Windows has no network actions in this
   version. See "What it runs and stores".
+- **Hide sidebar tabs.** `⌘K` → Settings → **Sidebar tabs** lists the four tabs as Shown or
+  Hidden. A hidden tab leaves the sidebar, the rail, the key hints and the "Right sidebar tab"
+  row; its key does nothing. At least one tab always stays shown. Hiding the tab you are on
+  moves you to the first shown tab and closes a split that used it.
+- **Welcome and What's new.** The first time Herdsidian starts, a welcome window opens. After an
+  update, a What's new window lists the changes since the version you last saw. Both open again from
+  `⌘K` → Settings → **Help**. The release history is in `CHANGELOG.md`.
 - **Toolbar sidebar toggle.** One icon button right of Search shows or hides the right
   sidebar. It is lit while the sidebar is shown. It is the only sidebar control in the toolbar; its tooltip shows no key.
 - **Usage in the status bar.** The limits of your agent CLIs sit at the right of the status
@@ -190,7 +197,8 @@ Then press `⇧⌘O` and **Choose a vault**.
 1. Copy `layouts/herdsidian.json` and `layouts/herdsidian.svg` (its picture in
    Settings → Look), the eight files in `themes/` and the eight folders in
    `mods/` into `~/.config/herdr-app/` (same paths). If you installed an earlier
-   version, remove the old `themes/herdsidian_*.json` files.
+   version, remove the old `themes/herdsidian_*.json` files. Copy `mods/herdsidian` before
+   `mods/herdsidian-tabs`: the new toolbar opens a window that only the new herdsidian mod can draw.
 2. Merge the `layout:herdsidian` and `mod:herdsidian` sections of `keys.json` into
    `~/.config/herdr-app/keys.json`. If you edited that file before the Git tab, add this line
    to `layout:herdsidian`: `"cmd-shift-h": "herdsidian-tabs.git"`.
@@ -414,6 +422,12 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   "<folder>: <Action> done" or "<folder>: <Action> failed", and its body is the first line of
   git's result (on the same repo with Git shown, the result panel shows instead). The
   output is otherwise kept in memory and never saved.
+- **Hidden tabs** (`herdsidian.sidebar-hidden`) is a list of tab ids kept in Herdr's shared
+  store, written by the palette copy of `herdsidian`. It holds no path or note text and starts
+  no program.
+- **Release record** (`herdsidian.release`) is `{ welcomed, lastSeen }` in the same store: the
+  version you last saw, so the welcome shows once and What's new once per update. A start
+  reads it, the toolbar writes it, and nothing leaves your machine.
 - The **Files** tab is code moved from a copy of Herdr's `files` (0.1.13) into the `herdsidian`
   mod; its folder icon is the vault's folder, in the accent color. It does not get later fixes
   to Herdr's `files`. The **Changes** tab is our own list: Herdr's `changes` mod cannot be

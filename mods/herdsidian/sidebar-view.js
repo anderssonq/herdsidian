@@ -3,14 +3,11 @@
 import { div, svg } from "gpui-kit";
 import { v_resizable, resizable_panel } from "gpui-base";
 import { RADIUS } from "./tokens.js";
-import { SIDEBAR_TABS, keyHint } from "./keys.js";
+import { SIDEBAR_TABS, TAB_LABELS, TAB_ICONS, keyHint } from "./keys.js";
 import { SIDEBAR_WIDTH } from "./sidebar.js";
 import { PILL_MOTION, BODY_MOTION } from "./sidebar-motion.js";
 import { dropSide } from "./sidebar-drag.js";
 import { iconButton } from "./icon-button.js";
-
-const LABELS = { notes: "Notes", files: "Files", changes: "Changes", git: "Git" };
-const ICONS = { notes: "file-text", files: "files", changes: "git-compare", git: "git-branch" };
 
 const PAD = 3, GAP = 2, SEG_H = 26;
 const HEADER_CHROME = 56; // header: 12 + 8 padding, 8 gap, 28 px button
@@ -19,7 +16,7 @@ const HEADER_CHROME = 56; // header: 12 + 8 padding, 8 gap, 28 px button
 // `bindings` keys(), `layoutName` the active layout, `hints` the keyHints setting.
 export const tabTips = (bindings, layoutName, hints) => Object.fromEntries(SIDEBAR_TABS.map((id) => {
   const key = hints === "off" ? null : keyHint(bindings, `herdsidian-tabs.${id}`, layoutName);
-  return [id, key ? `${LABELS[id]}  ${key}` : LABELS[id]];
+  return [id, key ? `${TAB_LABELS[id]}  ${key}` : TAB_LABELS[id]];
 }));
 
 // The count on the Changes segment: shown only above 0.
@@ -49,9 +46,9 @@ const dropBar = (t, side) => {
 };
 
 // The segmented control. `t` theme, `k` tokens, `tab` the selected one, `count` the Changes badge, `tips` the tooltips,
-// `onSelect(tab, cx)` a click, `order` the stored order, `pillTab` where the pill sits, `width` the control's px (or null),
+// `onSelect(tab, cx)` a click, `order` the enabled order (hidden tabs left out), `pillTab` where the pill sits, `width` the control's px (or null),
 // `slide` whether the pill moves with a transition, `drag` the drag state, `on` the pointer handlers (a missing one is not attached).
-export const tabControl = (t, k, { tab, count, tips = LABELS, onSelect, order = SIDEBAR_TABS, pillTab = tab, width = null, slide = false, drag = null, on = {} }) => {
+export const tabControl = (t, k, { tab, count, tips = TAB_LABELS, onSelect, order = SIDEBAR_TABS, pillTab = tab, width = null, slide = false, drag = null, on = {} }) => {
   const at = Math.max(0, order.indexOf(pillTab));
   const dragging = drag && drag.over !== drag.from;
   return div().id("sidebar-tabs").relative().flex_1().min_w(0).flex().flex_row().gap(GAP).p(PAD).rounded(RADIUS.card).bg(k.pill)
@@ -71,7 +68,7 @@ export const tabControl = (t, k, { tab, count, tips = LABELS, onSelect, order = 
         .when(dragging && drag.from === id, (el) => el.opacity(0.5))
         .when(selected, (el) => el.font_weight(500).text_color(t.foreground))
         .when(!selected, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-        .child(LABELS[id])
+        .child(TAB_LABELS[id])
         .when(id === "changes" && count > 0, (el) => el.child(
           div().id("sidebar-changes-badge").h(16).min_w(16).px(4).flex_none().flex().items_center().justify_center().rounded(RADIUS.control)
             .bg(k.accentSoft).text_size(10.5).text_color(t.foreground).child(String(count))))
@@ -79,13 +76,13 @@ export const tabControl = (t, k, { tab, count, tips = LABELS, onSelect, order = 
     }));
 };
 
-// One rail icon per tab, in the stored order; the top tab sits on k.pill.
+// One rail icon per tab, in the enabled order (hidden tabs left out); the top tab sits on k.pill.
 export const railTabs = (t, k, { tab, onSelect, order = SIDEBAR_TABS }) =>
   order.map((id) =>
     div().id(`sidebar-rail-${id}`).size(28).flex_none().flex().items_center().justify_center().rounded(RADIUS.control)
       .text_color(id === tab ? t.foreground : t.muted).when(id === tab, (el) => el.bg(k.pill))
-      .hover((s) => s.bg(k.pill).text_color(t.foreground)).cursor_pointer().tooltip(LABELS[id]).on_click((_e, cx) => onSelect(id, cx))
-      .child(svg(`mods/workspace-chrome/${ICONS[id]}.svg`).size(14)));
+      .hover((s) => s.bg(k.pill).text_color(t.foreground)).cursor_pointer().tooltip(TAB_LABELS[id]).on_click((_e, cx) => onSelect(id, cx))
+      .child(svg(`mods/workspace-chrome/${TAB_ICONS[id]}.svg`).size(14)));
 
 // The frame around one tab body. `motion` is the step's body ({ tab, opacity, left }) or null: it applies to its own tab only.
 export const bodyFrame = (tab, body, motion) => {
@@ -104,8 +101,8 @@ export const splitFrame = (t, k, { top, bottom, splitTop = null, onResize, onClo
       div().id("sidebar-below").size_full().flex().flex_col().min_h(0)
         .child(div().id("sidebar-below-header").h(28).flex_none().flex().flex_row().items_center().gap(6).px(8)
           .border_t(1).border_color(k.line).text_size(12).text_color(t.muted)
-          .child(svg(`mods/workspace-chrome/${ICONS[bottom.tab]}.svg`).size(14))
-          .child(div().flex_1().min_w(0).child(LABELS[bottom.tab]))
+          .child(svg(`mods/workspace-chrome/${TAB_ICONS[bottom.tab]}.svg`).size(14))
+          .child(div().flex_1().min_w(0).child(TAB_LABELS[bottom.tab]))
           .child(iconButton("sidebar-below-close", t, "x", "Close", (e, cx) => onClose(e, cx)))
         )
         .child(bottom.frame)));

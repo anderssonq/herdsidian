@@ -7,12 +7,12 @@
 
 import { InputState } from "gpui-base";
 import { theme, agents, spaces, panes, focused, keys, layout, shared, setShared, home, run, notify, props, closeOverlay,
-  knownAgents, readTextFile, writeTextFile, themes, settings as herdrSettings, appHome } from "herdr";
+  knownAgents, readTextFile, writeTextFile, themes, settings as herdrSettings, appHome, openOverlay } from "herdr";
 import { base, render as toMarkdown } from "./notes.js";
 import { emptyDoc, pickAgent } from "./context.js";
 import { stateDir, loadContext, saveContext, allNotes, noteTime } from "./io.js";
 import {
-  ROW, LIST_MAX, TABS, scene, commandList, paletteSettings, buildList, rankNoteRows, hasMod, agentHint, topMeta, wrap, sendState, planSend, footer,
+  ROW, LIST_MAX, TABS, scene, commandList, settingsTab, buildList, rankNoteRows, hasMod, agentHint, topMeta, wrap, sendState, planSend, footer,
   visibleWindow, isShown, targetAgent, sameKey, rankKey, modelKey,
 } from "./palette.js";
 import { sendText } from "./send.js";
@@ -20,7 +20,8 @@ import { find } from "./layout.js";
 import { flipGlass, isGlass } from "./glass.js";
 import { settings, setSetting } from "./settings.js";
 import { themeCalls, selectedFamily, parseAppearance } from "./theme-pick.js";
-import { SIDEBAR_STORE, SIDEBAR_WIDTH, readSidebar } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_WIDTH, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, resolveSidebar, readSidebarLayout, readHidden, toggleHidden } from "./sidebar.js";
+import { HERDSIDIAN_VERSION, releaseOverlay } from "./release.js";
 import { paletteCard, PLACEHOLDER, linkPlaceholder } from "./palette-view.js";
 import { ARCHIVE_KEY, readArchive, withArchived, withoutArchived, endIndex, restoreIndex } from "./archive.js";
 
@@ -193,6 +194,9 @@ export class Palette {
         this.loadAppearance(cx);
       } else if (change.type === "setting") setSetting(change.name, change.value);
       else if (change.type === "glass") this.toggleGlass(cx);
+      else if (change.type === "tab") this.toggleHidden(change.id);
+      // What's new shows the installed version's notes (plan contract: palette-main `activate`).
+      else if (change.type === "help") openOverlay(releaseOverlay(change.page === "notes" ? { page: "notes", versions: [HERDSIDIAN_VERSION] } : { page: "welcome" }));
       else run(change.name, change.args);
       if (row.setting.closes) return this.close();
       cx.notify();
@@ -204,6 +208,17 @@ export class Palette {
     this.close();
     if (action.type === "archive") return this.archive(action);
     run(action.name, action.args);
+  }
+
+  // One press on a "Sidebar tabs" row: the stores are read now, and the writes (hidden list, then the stored
+  // tab, then the split) all happen in this turn. A null plan writes nothing. The palette stays open.
+  toggleHidden(id) {
+    const layoutRaw = shared(SIDEBAR_LAYOUT_STORE);
+    const plan = toggleHidden(shared(SIDEBAR_STORE), layoutRaw, shared(SIDEBAR_HIDDEN_STORE), id);
+    if (!plan) return;
+    setShared(SIDEBAR_HIDDEN_STORE, plan.hidden);
+    if (plan.tab) setShared(SIDEBAR_STORE, { tab: plan.tab });
+    if ("split" in plan) setShared(SIDEBAR_LAYOUT_STORE, { ...readSidebarLayout(layoutRaw), split: null });
   }
 
   // Archive or restore the target: the same store and moves as the sidebar buttons, never a close. The store
@@ -356,31 +371,31 @@ export class Palette {
     const live = agents();
     const tree = layout();
     const hasList = hasMod(tree, "guide-agents");
-    const sidebarHidden = !isShown(tree, "herdsidian"), sidebarTab = readSidebar(shared(SIDEBAR_STORE)).tab;
+    const sidebarHidden = !isShown(tree, "herdsidian"), sidebarTab = resolveSidebar(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).tab;
     // The sidebar is a rail under the narrow width, as Notes itself decides (main.js narrow()).
     const sidebarRail = (find(tree, "herdsidian")?.size?.px ?? Infinity) < SIDEBAR_WIDTH.narrow;
     const current = settings();
     const bindings = keys(), layoutName = shared("layout"), order = shared("guide-agents.order");
     const themeList = themes(), family = selectedFamily(herdrSettings()), appearance = this.appearance;
-    const archived = shared(ARCHIVE_KEY);
+    const archived = shared(ARCHIVE_KEY), hiddenTabs = readHidden(shared(SIDEBAR_HIDDEN_STORE));
     const inputs = modelKey({
       query: this.query, tab, notes: this.notes, notesError: this.notesError, doc: this.doc, linking: this.linking,
       starter: this.starter, agents: live, order, layoutName, bindings, hasList, settings: current,
-      sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, archived, glass: this.glass,
+      sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, archived, glass: this.glass, hiddenTabs,
     });
     if (this.memo && sameKey(this.memo.inputs, inputs)) return this.memo;
 
     const commands = commandList({
       vault: this.vault, sidebarHidden, sidebarTab, space: this.target.space, starter: this.starter, bindings, layoutName,
-      archive: { store: archived, agent: this.target.agent },
+      archive: { store: archived, agent: this.target.agent }, hiddenTabs,
     });
     const sc = this.sceneFor();
     const list = buildList({
       query: this.query, tab, vault: this.vault, notes: this.notes, notesError: this.notesError, linked: sc.linked,
       contextPaths: sc.contextPaths, agents: live, commands, hintFor: (address) => agentHint(address, order, bindings, layoutName, hasList),
       rankedNotes: this.rankedFor(tab, sc),
-      settings: paletteSettings({
-        settings: current, sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, glass: this.glass,
+      settings: settingsTab({
+        settings: current, sidebarHidden, sidebarRail, sidebarTab, themes: themeList, family, appearance, glass: this.glass, hiddenTabs,
       }),
     });
     this.memo = { inputs, tab, scene: sc, list };

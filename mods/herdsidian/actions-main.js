@@ -13,7 +13,7 @@ import { updateReferences } from "./ref-update.js";
 import { exists, listNames, makeFolder, makeNamedNote, makeNote, moveItem, moveSameItem, snapshotFiles, trashItem, why } from "./vault-io.js";
 import { checkNoteName, folderLabel, takenText } from "./note-name.js";
 import { noteNameRow } from "./note-name-view.js";
-import { SIDEBAR_LAYOUT_STORE, SIDEBAR_STORE, shownTabs } from "./sidebar.js";
+import { SIDEBAR_LAYOUT_STORE, SIDEBAR_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 
 const absOf = (vault, rel) => (rel ? `${vault}/${rel}` : vault);
 const joinRel = (dir, name) => (dir ? `${dir}/${name}` : name);
@@ -143,12 +143,14 @@ export class VaultActions {
   askNoteName(dir, cx, vault = this.view.vault) {
     const safe = safeRel(dir, { allowRoot: true });
     if (!safe.ok) return failed("create a note in", dir, safe.reason);
+    // Notes cannot be selected (hidden): no prompt, nothing written. Only an explicit false counts.
+    const notesShown = shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("notes");
+    if (!notesShown && this.view.host?.selectTab("notes") === false) return;
     // A render closed the prompt without clearing the text: a reopened prompt starts empty.
     if (!this.naming) this.clearText();
     // A new object, so a submit still running for the old folder sees the change and stops.
     this.naming = { dir, vault };
     this.nameMessage = null;
-    if (!shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE)).includes("notes")) this.view.host?.selectTab("notes");
     this.nameInput.focus();
     cx.notify();
   }
