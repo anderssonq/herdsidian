@@ -5,7 +5,14 @@ import { FRONTMATTER, WIKILINK, base, dirOf, isFileEmbed, leafOf, linkTarget, ma
 
 // Only the `](dest "title")` part of a Markdown link, so the link text stays untouched and a reference
 // definition, which has no `](`, never matches.
-const MD_DEST = /\]\(([ \t]*)(<[^<>\n]*>|(?:[^\s()\\]|\\.|\([^\s()]*\))*)((?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*)\)/;
+// The parts of a destination, as regex source: the text inside <angles>, a plain destination, the optional title.
+// note-images.js builds its image patterns from the same parts.
+export const DEST_PARTS = Object.freeze({
+  angled: /[^<>\n]*/.source,
+  plain: /(?:[^\s()\\]|\\.|\([^\s()]*\))*/.source,
+  title: /(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?/.source,
+});
+const MD_DEST = new RegExp(`\\]\\(([ \\t]*)(<${DEST_PARTS.angled}>|${DEST_PARTS.plain})(${DEST_PARTS.title}[ \\t]*)\\)`);
 // The wikilink branch comes first, so `[[x]](y.md)` is one wikilink plus plain text.
 const LINK = new RegExp(`${WIKILINK.source}|${MD_DEST.source}`, "g");
 const ONE_WIKILINK = new RegExp(`^${WIKILINK.source}$`);
@@ -252,7 +259,7 @@ export function indexFiles(files) {
 }
 
 // The normalized path from `start`, or null when it goes above the vault root.
-function joinPath(start, written) {
+export function joinPath(start, written) {
   const out = [];
   for (const part of `${start}/${written}`.split("/")) {
     if (part === "..") {

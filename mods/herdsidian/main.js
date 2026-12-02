@@ -41,6 +41,9 @@ import { VaultActions } from "./actions-main.js";
 import { TextMenu } from "./text-menu-view.js";
 import { TextMenus } from "./text-menu-main.js";
 import { editorMenu, readMenu, selectionOf } from "./text-menu.js";
+import { noteModel, blocksModel, columnOf, embedItem } from "./note-images.js";
+import { NoteImages } from "./images-main.js";
+import { embedBlock } from "./images-view.js";
 
 // The ⌘K palette is another copy of this mod; the two copies talk through shared() keys (ADR-0003).
 // A key is written only when its value changed, so a write never wakes the other copy for nothing.
@@ -147,6 +150,8 @@ export default class Notes extends View {
     this.contextRev = shared("herdsidian.context-rev") ?? null;
     this.entries = new Map(); this.folders = new Set(); this.all = []; this.notice = null;
     this.note = null; this.mode = "read"; this.marks = null; this.baseline = null; this.readFocus = cx.focus_handle(); this.query = ""; this.searching = false; this.generation = 0;
+    // Note images (plan Decision 7): the controller runs nothing here; the models come from setMode, the width from the reader.
+    this.images = new NoteImages(this); this.readRev = 0; this.model = null; this.markModel = null; this.readWidth = null;
     this.search = InputState.new({ placeholder: "Find a note…" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim(); cx.notify(); });
 
@@ -327,12 +332,14 @@ export default class Notes extends View {
             // Back after an outage: changes made meanwhile were never reported.
             this.error = null;
             this.load(cx);
+            this.images.changed(null, cx);
             this.refreshNote(cx);
             continue;
           }
           // Obsidian rewrites .obsidian/ all the time: that's not a note changing.
           if (changed.every((p) => isHidden(vault, p))) continue;
           this.load(cx, changed);
+          this.images.changed(changed, cx);
           this.refreshNote(cx, changed);
         } catch (e) {
           if (this.generation !== generation) return;
@@ -425,7 +432,7 @@ export default class Notes extends View {
         return cx.notify();
       }
       const asking = path === this.note ? this.asking : null;
-      this.close();
+      this.close(undefined, path === this.note);
       this.note = path; this.selected = path; this.loaded = text; this.error = null; this.asking = asking; this.readSel = null;
       this.recent = pushRecent(this.recent, path);
       storeRecent(this.vault, this.recent);
@@ -440,23 +447,38 @@ export default class Notes extends View {
   }
 
   // Also Herdr's teardown hook, called with cx when a popup copy closes: the overlay answers first.
-  close(cx) {
+  // keepImages: the same note is read again, so its image states stay while the images are checked again.
+  close(cx, keepImages = false) {
     if (this.overlay) return this.overlay.closed(cx);
     this.editor?.release();
     this.editor = null; this.note = null; this.foldOverride = null; this.dirty = false; this.conflict = false; this.asking = null;
     this.clearMarks();
+    this.model = null;
+    if (!keepImages) this.images.reset();
   }
 
   // The person touched the read view (or left it): the marks go and the baseline is the text now.
   clearMarks(cx) {
-    this.marks = null; this.baseline = null; this.readSel = null; // the block views go: their selection with them
+    this.marks = null; this.markModel = null; this.baseline = null; this.readSel = null; // the block views go: their selection with them
     cx?.notify();
   }
 
   setMode(mode) {
     this.mode = mode; this.readSel = null; // the read view is drawn anew: no selection survives it
     if (mode !== "read") this.clearMarks();
-    if (mode === "read" && this.editor) this.preview = render(this.editor.value());
+    if (mode !== "read") return;
+    // Read again checks the image files again (a new rev); the models are built here, never in render.
+    this.readRev++;
+    if (this.editor) this.preview = render(this.editor.value());
+    this.relink();
+  }
+
+  // The embed models of the open note, with the file embeds that resolved as links (Q7). The rev stays.
+  relink() {
+    const linked = this.images.linked();
+    const scheme = this.images.scheme;
+    this.model = this.editor ? noteModel(this.editor.value(), linked, scheme) : null;
+    this.markModel = this.marks ? blocksModel(this.marks.lines, this.marks.blocks, linked, scheme) : null;
   }
 
   // force: overwrite even though the note changed outside since it was opened.
@@ -497,7 +519,9 @@ export default class Notes extends View {
 
   // A link in the rendered note: another note, a web page, or a relative .md path.
   follow(url, cx) {
-    if (/^https?:|^mailto:/.test(url)) return exec(window()?.platform === "macos" ? "open" : "xdg-open", [url]);
+    // The file-link scheme of this mount and hsimg:<n> are the image controller's, also when they open nothing.
+    if (this.images.openLink(url)) return;
+    if (/^(?:https?|mailto):/i.test(url)) return exec(window()?.platform === "macos" ? "open" : "xdg-open", [url]);
     const target = linkTarget(url);
     if (!target) return;
     const hit = resolve(this.all, this.note, target);
@@ -737,7 +761,7 @@ export default class Notes extends View {
       .on_click(action).child(label);
   }
 
-  reader(t) {
+  reader(t, cx) {
     const read = this.mode === "read";
     const banner = (text, actions) => v_flex().mx(10).mb(6).px(10).py(8).gap(6).flex_none().rounded(RADIUS.card)
       .bg(alpha(t.blocked, 0.12)).text_size(12).text_color(t.foreground).child(div().child(text)).child(h_flex().gap(6).children(actions));
@@ -761,37 +785,74 @@ export default class Notes extends View {
         act("ask-discard", "Discard", (_e, cx) => { const next = this.asking; this.dirty = false; this.asking = null; next(cx); cx.notify(); }),
         act("ask-cancel", "Cancel", (_e, cx) => { this.asking = null; cx.notify(); }),
       ])))
-      .child(read ? this.readMenuFrame(this.readView(t)) : div().id("notes-edit").flex_1().min_h(0).px(6).on_mouse_down("right", (e, cx) => this.editMenu(e, cx))
+      .child(read ? this.readMenuFrame(this.readView(t, cx)) : div().id("notes-edit").flex_1().min_h(0).px(6).on_mouse_down("right", (e, cx) => this.editMenu(e, cx))
         .child(Editor.new(this.editor).size_full()));
   }
 
   // The rendered note: one TextView.markdown, or, while change marks show, one per block with the
   // changed blocks tinted. Any scroll, key press or mouse release in the view clears the marks. A press
   // must not: clearing swaps the TextViews, which would eat the click on a link.
-  readView(t) {
+  readView(t, cx) {
     const frame = div().id("notes-read").flex_1().min_h(0).px(16).pb(16).overflow_y_scrollbar().text_size(13).text_color(t.foreground);
     // The last settled selection, kept with the source its view rendered and its note; a null from another view keeps it.
     const note = this.note;
     const view = (id, markdown) => TextView.markdown(id, markdown).selectable(true).on_link_click((url, cx) => this.follow(url, cx))
       .on_selection_change((sel) => { if (sel) this.readSel = { id, sel, markdown, note }; else if (this.readSel?.id === id) this.readSel = null; });
     const marks = this.marks;
+    // The zero-embed rule: a note with no embed goes on below exactly as before images (plan Decision 1).
+    const model = this.drawnModel();
+    if (model?.embeds.length) return this.imageView(t, cx, frame, view, model);
     if (!marks) return frame.child(view(`md-${this.note}`, this.preview));
-    const tk = tokens(t), marked = new Set(marks.marked), clear = (_e, cx) => this.clearMarks(cx);
+    return this.markedBlocks(t, frame, (i) => [view(`md-${this.note}-${i}`, marks.rendered[i])]);
+  }
+
+  // The reader while change marks show: one wrapper per block, the changed ones tinted; `bodyOf(i)` gives the
+  // children of block i. Any scroll, key press or mouse release in the frame clears the marks.
+  markedBlocks(t, frame, bodyOf) {
+    const marks = this.marks, tk = tokens(t), marked = new Set(marks.marked), clear = (_e, cx) => this.clearMarks(cx);
     return frame.track_focus(this.readFocus).on_scroll_wheel(clear).on_key_down(clear)
       .on_mouse_up("left", clear).on_mouse_up("right", clear).on_mouse_up("middle", clear)
-      .children(marks.blocks.map((_block, i) => {
-        const body = view(`md-${this.note}-${i}`, marks.rendered[i]);
+      .children(marks.blocks.map((_block, i) => marked.has(i)
         // The bar floats over the block's left edge: it takes no width from the text.
-        return marked.has(i)
-          ? div().relative().bg(tk.changeMark).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)).child(body)
-          : div().child(body);
-      }));
+        ? div().relative().bg(tk.changeMark).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)).children(bodyOf(i))
+        : div().children(bodyOf(i))));
+  }
+
+  // The embed model the reader draws: per block while change marks show, else the whole note.
+  drawnModel() {
+    return this.marks ? this.markModel : this.model;
+  }
+
+  // A note with embeds: text parts and embed blocks in source order; with marks each block keeps its wrapper and
+  // holds its parts. Render only asks for a load (it runs after the render) and reads the states as they are.
+  imageView(t, cx, frame, view, model) {
+    this.images.want(this.readRev, model, cx);
+    const tk = tokens(t), on = this.images.handlers();
+    const column = columnOf({ measured: this.readWidth, layoutPx: full().on ? undefined : width(), viewport: viewport() });
+    const parts = (list, id) => list.map((part, k) => {
+      if (part.kind === "text") return div().child(view(`${id}-p${k}`, part.markdown));
+      const embed = model.embeds[part.n], item = embed ? embedItem(embed, this.images.stateOf(embed), column) : null;
+      return item ? embedBlock(t, tk, item, on) : null;
+    }).filter(Boolean);
+    const marks = this.marks;
+    if (!marks) return frame.children(parts(model.groups[0].parts, `md-${this.note}`));
+    return this.markedBlocks(t, frame, (i) => {
+      const id = `md-${this.note}-${i}`, group = model.groups[i];
+      return group?.parts ? parts(group.parts, id) : [view(id, marks.rendered[i])];
+    });
   }
 
   // The right-click menu sits on a frame around the reader: notes-read's own handlers only clear the marks, and
-  // a press there must not (see readView); opening the menu clears nothing.
+  // a press there must not (see readView); opening the menu clears nothing. With an image it also measures the column.
   readMenuFrame(reader) {
-    return v_flex().id("notes-read-menu").flex_1().min_h(0).on_mouse_down("right", (e, cx) => this.readMenu(e, cx)).child(reader);
+    const sized = Boolean(this.drawnModel()?.embeds.some((e) => e.kind === "image"));
+    return v_flex().id("notes-read-menu").flex_1().min_h(0).on_mouse_down("right", (e, cx) => this.readMenu(e, cx)).child(reader)
+      .when(sized, (el) => el.on_size_change((size, cx) => {
+        const px = size?.width / zoomOf();
+        if (!Number.isFinite(px) || px === this.readWidth) return;
+        this.readWidth = px;
+        cx.notify();
+      }));
   }
 
   // Right-click on the rendered note: copy, copy as Markdown and send the selection, copy the path, edit.
@@ -799,6 +860,8 @@ export default class Notes extends View {
     if (!this.note) return;
     const sel = this.readSel?.note === this.note ? this.readSel : null;
     const model = readMenu({ selection: sel?.sel ?? null, markdown: sel?.markdown, path: `${this.vault}/${this.note}` });
+    // The drawn text holds internal links for embeds; Copy as Markdown gives the note's own text.
+    if (model.texts["copy-md"]) model.texts["copy-md"] = this.images.sourceOf(model.texts["copy-md"]);
     this.textMenus.open(event, cx, { ...model, target: { surface: "read", note: this.note } });
   }
 
@@ -1127,7 +1190,7 @@ export default class Notes extends View {
       .when(Boolean(this.actions.naming), (el) => el.child(this.actions.nameRow(t, tokens(t))))
       .when(Boolean(this.error), (el) => el.child(div().px(12).pb(6).text_size(11.5).text_color(t.blocked).child(this.error)))
       .when(Boolean(this.notice), (el) => el.child(div().px(12).pb(6).text_size(11.5).text_color(t.muted).child(this.notice)))
-      .child(this.note ? this.reader(t) : this.browser(t))
+      .child(this.note ? this.reader(t, cx) : this.browser(t))
       // No vault: no graph section, only the choose-a-folder prompt above.
       .when(Boolean(this.vault), (el) => el.child(graphSection(t, this.graphModel(cx), this.on)))
       // Still remember the last agent per space while no vault is chosen (AC21).

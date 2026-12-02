@@ -103,6 +103,13 @@ herdsidian: ~/code/acme-api
 - **Notes tab.** Folders, notes and search. Read mode renders
   frontmatter, headings and links; `⌘E` switches to Edit and `⌘S` saves. A button copies the
   note's full path. Any folder of Markdown files works; Obsidian is not needed. **New note** asks for a name; an empty name gives `Untitled.md`. `:` is refused in names.
+- **Images in notes.** Read mode shows the images of a note: `![[shot.png]]`,
+  `![[shot.png|300]]` (width), `![[shot.png|300x200]]` and `![alt](shot.png)`. PNG, JPEG,
+  GIF, WebP and SVG; GIF and WebP are animated. An image is never wider than the column and
+  never larger than its own size. **Click** opens the file in the system app; **right-click**
+  copies its path or reveals it in Finder. Images from the web are not downloaded: they
+  show as a link. Other file embeds (`![[brief.pdf]]`) open in the system app. A file that
+  is missing, outside the vault, over 10 MB or not an image shows a short row instead.
 - **Files and Changes tabs.** Files browses and previews the files of the focused pane's
   folder. The preview wraps long lines and colors code, web files included. Changes lists
   the changed files of its repo (from `git status` and `git diff --numstat`) with +N / −N,
@@ -320,9 +327,9 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 
 ## What it isn't
 
-- **Not an Obsidian replacement.** No tags view, no whole-vault graph, no image embeds
-  (`![[image.png]]` shows its file name). Attachments cannot be renamed or deleted one by
-  one: the tree shows only folders and notes.
+- **Not an Obsidian replacement.** No tags view, no whole-vault graph, and images show in
+  Read mode only. Attachments cannot be renamed or deleted one by one: the tree shows only
+  folders and notes.
 - **Not a sync tool.** It reads and writes the files in place. Obsidian, git and your
   agents see the same files.
 - **Not online.** Notes, links, the graph and Send stay on your machine. The only network
@@ -339,6 +346,10 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 - Context links live in `${XDG_STATE_HOME:-~/.local/state}/herdsidian/context.json`:
   machine-local, never in the vault. A file written by a newer Herdsidian is shown and
   never overwritten.
+- **Images** are copied, to show them, into `~/.config/herdr-app/herdsidian-cache/images/`
+  (up to 200 MB; the oldest-used copies go first). Nothing is written into the vault. To
+  clear the cache, delete that folder. A copy is removed with one `rm -f` on a file in
+  that folder; an image is never removed from the vault.
 - **Send to agent** puts the paths on the clipboard and pastes them only after the focus
   has reached the agent's terminal ("Pasted into <agent>. Review and press Enter.");
   otherwise it only copies and says "Copied. Press ⌘V in the agent." It never presses
@@ -454,6 +465,17 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 - The context file is not reloaded live: a change from another Herdr window shows after
   you relink or reopen.
 - The note list and search cover up to 5,000 notes.
+- Images show in Read mode only: no image in a table cell, in the `⌘K` preview or in Edit
+  mode. A selection stops at an image. An SVG with outside references is not shown. An open
+  note does not refresh a changed image until you open it again. A note shows up to 50
+  images at once; the rest wait behind a "Show image" row.
+- Images in notes, known limits: when a note with images is written outside Herdr, the whole
+  vault's file list is read again (a full `find`); Linux needs GNU `stat` for the image
+  checks; and a file planted in the image cache with the right name and the same size as
+  the copy is shown as if it were that copy. A click checks the file again, but a swap in
+  the few milliseconds before it opens is not caught, and that check does not skip hidden
+  folders such as `.obsidian`. Copying part of a file link as Markdown can keep the
+  internal link.
 - In full width `⌘J` and `⌥⌘1-9` do nothing, because the Agents list is hidden.
 - The palette finds your vault only after Notes was shown once (`⇧⌘O`) since the install.
 - Built and tested on macOS (the keys use `⌘`). Linux should work but is untested.

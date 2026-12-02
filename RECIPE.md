@@ -316,6 +316,21 @@ Look (layout root):
 
 ## How it behaves
 
+- **Images in notes (Read mode).** `note-images.js` (pure) finds the embeds and cuts the note into
+  text views and image blocks, in source order: every text part is its own selectable
+  `TextView`, so a selection stops at an image. A note with no embed keeps today's single
+  view. `images-main.js` loads the images in the background (four at a time, 50 per note, the
+  rest behind "Show image"): `image-io.js` finds the file in the vault with one shell step
+  (`locate`), copies it into `~/.config/herdr-app/herdsidian-cache/images/` and reads its first
+  bytes, and `image-size.js` takes the size from them. The cache is under the app home and
+  not under `mods/` because `image()` takes a path relative to the app home and nothing is
+  written under `mods/` at run time. The copy is named from the file's path, size and
+  modified time, so a changed file gets a new name and `image()` (which caches by path) draws
+  the new bytes; the old copy waits for cleanup (200 MB, oldest used first). A copy is
+  removed only by `exec("/bin/rm", ["-f", "--", <path>])` in `image-io.js` on a name that
+  matches the cache pattern; `fs.unlink` is not used because on a link it deletes the target.
+  GIF and WebP animate; EXIF orientation 5 to 8 swaps the box's width and height because
+  Herdr rotates them itself.
 - **Full width.** `⇧⌘M` (`herdsidian.full`, a toggle; `herdsidian.full-off` only leaves) hides
   `sidebar` and `work` and resizes the right sidebar to the weight that fills the window. The
   shared key `herdsidian.sidebar-full` = `{ width, left, work }` holds only what to restore;
@@ -671,6 +686,17 @@ Look (layout root):
 
 ## Watch out
 
+- `image()` takes a path relative to the app home and caches by path: a file that changes
+  under the same name keeps showing the old picture, so the cache name changes with the file.
+- `TextView.markdown` draws no images: the note is cut around them and each image is its own node.
+- `fs/promises` has no `stat`, and its `unlink` removes the target of a link: no mod imports it
+  (lint fails on it). Lint allows one `/bin/rm` line, in `image-io.js` only.
+- Known gaps of note images: an outside write of a note that has images reads the whole vault's
+  file list again (one `find`); the shell steps use BSD `stat -f` first and GNU `stat -c` second,
+  so Linux needs GNU `stat`; a cache file planted with a valid name and the same size as the
+  expected copy is served as a hit (the size is the only check of a hit); `openChecked` re-resolves
+  at click time, but a swap between its `sh` step and `open` is not caught, and it does not refuse
+  hidden folders (`classify` does at load); `sourceOf` maps only whole internal links.
 - A layout command cannot exceed a block's `max`: that is why the right sidebar has `max` 10000.
 - Never `layout.set`: change layout state only with `layout.show`, `layout.hide` and `layout.resize`.
 - A second copy of the toolbar mod (the floating router) must check `routes()` so exactly one
