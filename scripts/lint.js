@@ -37,13 +37,15 @@ for (const [p, t] of Object.entries(json).filter(([p]) => p.startsWith("themes/"
 const shipped = ["workspace-chrome", "files", "changes", "picker"];
 const ours = readdirSync(join(root, "mods"));
 const mods = new Set();
-const walk = (n) => {
+const walk = (n, p) => {
   if (n?.content?.mod) mods.add(n.content.mod);
   if (n?.content?.pane?.header?.content?.mod) mods.add(n.content.pane.header.content.mod);
-  (n?.children ?? []).forEach(walk);
+  (n?.children ?? []).forEach((c) => walk(c, p));
+  if (n?.floating != null && !Array.isArray(n.floating)) fail(p, `${n.id ?? "a node"}: floating must be an array`);
+  else (n?.floating ?? []).forEach((c) => walk(c, p));
 };
 for (const [p, l] of Object.entries(json).filter(([p]) => p.startsWith("layouts/"))) {
-  walk(l);
+  walk(l, join(root, p));
   if (l.theme && !json[`themes/${l.theme}.json`]) fail(p, `theme ${l.theme} has no themes/${l.theme}.json`);
 }
 for (const actions of Object.values(json["keys.json"] ?? {})) for (const a of Object.values(actions)) {

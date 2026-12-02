@@ -33,6 +33,7 @@
     "cmd-alt-[": "space.prev",
     "cmd-alt-]": "space.next",
     "cmd-[": "agent.prev",
-    "cmd-]": "agent.next"
+    "cmd-]": "agent.next",
+    "cmd-shift-m": "herdsidian.full"
   }
 }

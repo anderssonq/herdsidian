@@ -1,10 +1,12 @@
-// The popup menu of a right-clicked sidebar tab: one row, "Open below" or "Close below". Notes (main.js) starts it
-// when props().sidebarMenu is set. It writes the layout store itself, from fresh reads, and closes.
+// The popup menu of a right-clicked sidebar tab: the split row ("Open below" or "Close below") when one applies, then
+// "Hide tab". Notes (main.js) starts it when props().sidebarMenu is set. A split row writes the layout store itself,
+// from fresh reads; Hide goes through applyHide (hidden-write.js). Either one closes the menu.
 // The root has an explicit width and height: a size_full root paints nothing on a frame "none" surface.
 import { v_flex, h_flex } from "gpui-base";
 import { theme, shared, setShared, closeOverlay, props } from "herdr";
 import { tokens, RADIUS } from "./tokens.js";
 import { MENU } from "./actions.js";
+import { applyHide } from "./hidden-write.js";
 import { SIDEBAR_TABS } from "./keys.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, readSidebarLayout, resolveSidebar } from "./sidebar.js";
 
@@ -14,7 +16,7 @@ export class TabMenu {
   constructor(cx) {
     const p = props()?.sidebarMenu ?? {};
     this.tab = p.tab;
-    this.op = p.op === "close-below" ? "close-below" : "open-below";
+    this.op = p.op === "close-below" || p.op === "open-below" ? p.op : null;
     // The overlay id is kept at open: props may no longer name it when a row is clicked.
     this.overlay = props()?.overlay;
     this.handle = cx.focus_handle();
@@ -40,18 +42,33 @@ export class TabMenu {
     this.close();
   }
 
+  // The same hide as the palette's: a stale press (hidden already, or now the last enabled tab) writes nothing.
+  hide() {
+    applyHide(this.tab, { onlyHide: true });
+    this.close();
+  }
+
   key(e, cx) {
     if (e.key !== "escape") return;
     this.close();
     cx.stop_propagation();
   }
 
+  // The split row when the tab can open or close one below, then always Hide tab.
+  rows() {
+    const rows = [];
+    if (this.op) rows.push({ id: `sidebar-menu-${this.op}`, label: LABELS[this.op], run: () => this.choose() });
+    rows.push({ id: "sidebar-menu-hide", label: "Hide tab", run: () => this.hide() });
+    return rows;
+  }
+
   render() {
     const t = theme();
+    const rows = this.rows();
     return v_flex().id("sidebar-menu").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .w(MENU.width).h(MENU.row + MENU.pad).p(MENU.pad / 2).rounded(RADIUS.overlay).border_1().border_color(t.border).bg(t.popover)
-      .child(h_flex().id(`sidebar-menu-${this.op}`).h(MENU.row).px(10).items_center().rounded(RADIUS.control)
+      .w(MENU.width).h(rows.length * MENU.row + MENU.pad).p(MENU.pad / 2).rounded(RADIUS.overlay).border_1().border_color(t.border).bg(t.popover)
+      .children(rows.map((row) => h_flex().id(row.id).h(MENU.row).px(10).items_center().rounded(RADIUS.control)
         .text_size(12.5).text_color(t.foreground).cursor_pointer()
-        .hover((s) => s.bg(tokens(t).pill)).on_click(() => this.choose()).child(LABELS[this.op]));
+        .hover((s) => s.bg(tokens(t).pill)).on_click(row.run).child(row.label)));
   }
 }

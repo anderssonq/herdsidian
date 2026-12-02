@@ -83,3 +83,5 @@ f5e379e897006dffb2b55c8d2ebf74b26559e2af79d3850f453a2e06652e7098  tests/support/
 d40f1346f9885e918fcf3572ff20bd7a450c83a316f30de2a709411fe165d0ee  tests/release-gate.test.js
 1d4a9e2abf825f19aaca911cd8c269ab83ef4f4c9d734ad1559a0bc8037290dd  tests/settings-tab.test.js
 a6c10e07228a08197097e625f2119390180fa585c51a45f158f0f6996f86b7f0  tests/hidden-tabs-store.test.js
+3e2a032e20a4c13288b0d91fce7c9b250a200994c5caae327c2f983b9cac6fba  tests/full-width-snap.test.js
+039e6db0c88d4061644041493a9e336f5b2046f821613734a46fcfb2fd58bb85  tests/full-width-store.test.js

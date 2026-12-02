@@ -13,7 +13,8 @@ import { find } from "./layout.js";
 import { headerDots, keycap } from "./ui.js";
 import { iconButton } from "./icon-button.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_WIDTH, readSidebarLayout, readHidden, resolveSidebar,
-  moveTab, splitMenu, restoreWidth } from "./sidebar.js";
+  moveTab, splitMenu, restoreWidth, SIDEBAR_FULL_STORE, readFull, fullOn, fullOff, fullState, headerInset, normalMax, snapState,
+  dragSeen, edgeRelease } from "./sidebar.js";
 import { tabControl, railTabs, changeCount, tabTips, tabsWidth, bodyFrame, splitFrame } from "./sidebar-view.js";
 import { TabMenu } from "./sidebar-menu-view.js";
 import { ReleaseWindow } from "./release-view.js";
@@ -68,6 +69,19 @@ export const blockX = () => {
 };
 const narrow = () => (width() ?? Infinity) < SIDEBAR_WIDTH.narrow;
 
+// Full width (ADR-0013): "on" comes from the layout, the record in shared() holds only what to restore.
+const full = () => fullState(layout(), shared(SIDEBAR_FULL_STORE));
+// The window width in layout px, or undefined when unknown (viewport_size() is in screen px).
+const viewport = () => {
+  const total = globalThis.window?.viewport_size?.()?.width;
+  return typeof total === "number" ? total / zoomOf() : undefined;
+};
+// The sizes the snap rule reads (plan Decision 8).
+const snapEnv = () => ({ viewport: viewport(), fontSize: settings()?.font_size, cellWidth: settings()?.terminal_cell_width });
+// The run of each layout command of a plan, in order.
+const runAll = (commands) => { for (const [name, args] of commands) run(name, args); };
+const stopPress = (_e, cx) => cx.stop_propagation();
+
 // The layout store with some fields changed: always the whole normalized object, in one write (plan, Stores).
 const setLayout = (patch) => setShared(SIDEBAR_LAYOUT_STORE, { ...readSidebarLayout(shared(SIDEBAR_LAYOUT_STORE)), ...patch });
 // What the sidebar draws, from the three stores (ADR-0011): every read of the tab, the order and the split goes here.
@@ -118,6 +132,9 @@ export default class Notes extends View {
       textMenu: (event, cx, model) => this.textMenus.open(event, cx, model) };
     // The tab bar: the last motion step, the drag state, the measured control width and its pointer handlers.
     this.motion = null; this.tabDrag = null; this.tabsPx = null; this.tabOn = this.tabHandlers();
+    // The snap (the last { px, viewport } sample, the arm, the px this copy asked for, a move with the left button
+    // held since the last release) and the full-width handle's drag.
+    this.snapLast = null; this.snapArmed = false; this.ownPx = null; this.leftHeld = false; this.edgeDrag = null;
     // The git watch starts with the mod, not with the tab: its count feeds the Changes tab badge.
     this.changesWatch = new ChangesWatch(this.host);
     // The Files tab object is made here too: its 10 s timer needs init's cx. It does no work while the tab is not shown.
@@ -166,6 +183,8 @@ export default class Notes extends View {
         if (c === "send") this.send(cx);
         // From ⌘K → Settings → Layout: Notes width.
         if ((c === "expand" && narrow()) || (c === "rail" && !narrow())) this.collapse();
+        // keys.json "layout:herdsidian": "cmd-shift-m": "herdsidian.full". full-off is for other mods: it only leaves.
+        if (c === "full" || (c === "full-off" && full().on)) this.toggleFull();
         cx.notify();
       }
     });
@@ -524,10 +543,111 @@ export default class Notes extends View {
   }
 
   // To the rail, or back to the width it had. layout.resize does not clamp what it stores, so restoreWidth does (AC9).
+  // In full width it ends full width at the rail, and the width from before full width is the one Expand restores.
   collapse() {
+    const tree = layout(), raw = shared(SIDEBAR_FULL_STORE);
+    if (fullState(tree, raw).on) {
+      const plan = fullOff(tree, raw, { rail: true });
+      if (typeof plan.width === "number") localStorage.setItem("width", String(plan.width));
+      return this.leaveFull(plan);
+    }
     const rail = narrow();
     if (!rail) localStorage.setItem("width", String(width() ?? SIDEBAR_WIDTH.start));
-    run("layout.resize", { id: "herdsidian", px: rail ? restoreWidth(localStorage.getItem("width")) : SIDEBAR_WIDTH.rail });
+    this.ownPx = rail ? restoreWidth(localStorage.getItem("width")) : SIDEBAR_WIDTH.rail;
+    run("layout.resize", { id: "herdsidian", px: this.ownPx });
+  }
+
+  // Full width on or off, from the layout and the record read now (never from a render's copy).
+  // On: the record is stored first, then the commands run. Off: the commands run, then the record is cleared.
+  toggleFull() {
+    const tree = layout(), raw = shared(SIDEBAR_FULL_STORE), { can, on } = fullState(tree, raw);
+    if (!can) return;
+    if (on) return this.leaveFull(fullOff(tree, raw));
+    this.enterFull(fullOn(tree));
+  }
+
+  enterFull(plan) {
+    if (!plan) return;
+    setShared(SIDEBAR_FULL_STORE, plan.record);
+    runAll(plan.commands);
+  }
+
+  // Full width ends before a send focuses the agent's terminal, which it hides (as Go to agent, plan Decision 7).
+  leaveFullForAgent() {
+    const tree = layout(), raw = shared(SIDEBAR_FULL_STORE);
+    if (fullState(tree, raw).on) this.leaveFull(fullOff(tree, raw));
+  }
+
+  // The plan's first command is the resize: its px is kept, so the snap does not read it as a drag.
+  leaveFull(plan) {
+    runAll(plan.commands);
+    setShared(SIDEBAR_FULL_STORE, null);
+    this.ownPx = plan.commands[0][1].px;
+  }
+
+  // A left release anywhere in the window (the rail too): it ends the handle's drag, or acts on an armed snap
+  // (plan Decisions 8, 9). Every release drops the arm; only a drag with the left button held snaps.
+  released(e, cx) {
+    const held = this.leftHeld;
+    this.leftHeld = false;
+    if (this.edgeDrag) return this.edgeReleased(e, cx);
+    if (!this.snapArmed) return;
+    this.snapArmed = false;
+    const tree = layout(), s = snapState(tree, snapEnv());
+    if (held && s.over) this.enterFull(fullOn(tree, { width: s.width }));
+    cx.notify();
+  }
+
+  // Every pointer move in the window: the handle's drag takes it; else a move with the left button held marks a
+  // drag in progress, and a move with no left button drops the arm (the release was missed).
+  windowMoved(e, cx) {
+    if (this.edgeDrag) return this.edgeMoved(e, cx);
+    if (e?.pressed_button === "left") { this.leftHeld = true; return; }
+    this.leftHeld = false;
+    if (!this.snapArmed) return;
+    this.snapArmed = false;
+    cx.notify();
+  }
+
+  // The handle's release: full width ends at the released width, under the limit the record's columns leave.
+  edgeReleased(e, cx) {
+    this.edgeDrag = null;
+    const tree = layout(), raw = shared(SIDEBAR_FULL_STORE), env = snapEnv();
+    if (fullState(tree, raw).on) {
+      const record = readFull(raw), leftPx = find(tree, "sidebar")?.size?.px;
+      const limit = normalMax({ ...env, left: (record?.left ?? true) ? leftPx : 0, divider: tree?.divider?.width });
+      const px = edgeRelease({ x: e?.position?.x / zoomOf(), viewport: env.viewport, limit });
+      if (px !== null) this.leaveFull(fullOff(tree, raw, { px }));
+    }
+    cx.notify();
+  }
+
+  // The handle's press: the drag starts here; the press is stopped, so it does not drag the window.
+  edgePressed(e, cx) {
+    cx.stop_propagation();
+    const x = e?.position?.x / zoomOf();
+    this.edgeDrag = { x: Number.isFinite(x) ? x : 0 };
+    cx.notify();
+  }
+
+  // Every pointer move while the handle is dragged: a move with no left button cancels; else the preview line follows.
+  edgeMoved(e, cx) {
+    if (!this.edgeDrag) return;
+    if (e?.pressed_button !== "left") { this.edgeDrag = null; return cx.notify(); }
+    const x = e.position?.x / zoomOf();
+    if (!Number.isFinite(x) || x === this.edgeDrag.x) return;
+    this.edgeDrag = { x };
+    cx.notify();
+  }
+
+  // One sample of the block's px per render: a px change in the same window that this copy did not ask for, while
+  // the left button is held, is a drag step and arms the snap. A new window size or this copy's own px drops it.
+  // Only the copy's own fields change: no store, no command.
+  sampleSnap() {
+    const sample = { px: width(), viewport: viewport() };
+    if (sample.viewport !== this.snapLast?.viewport || sample.px === this.ownPx) this.snapArmed = false;
+    else if (this.leftHeld && dragSeen(this.snapLast, sample, this.ownPx)) this.snapArmed = true;
+    this.snapLast = sample;
   }
 
   // The tab control's pointer handlers (sidebar-view.js `on`): drag to reorder, the split menu, the measured width.
@@ -558,16 +678,15 @@ export default class Notes extends View {
     if (move || state?.from !== before?.from || state?.over !== before?.over) cx.notify();
   }
 
-  // A right-click on a segment: Open below or Close below in a popup copy of this mod, nothing on the top tab (AC20).
-  // Nothing for a hidden tab, or when one tab alone is enabled: there is no other tab to open below (AC7).
+  // A right-click on a segment: the split row (Open below or Close below, none on the top tab) and Hide tab, in a popup
+  // copy of this mod. Nothing for a hidden tab, or when one tab alone is enabled: it cannot be hidden (AC7, AC33).
   tabMenu(id, e, cx) {
     cx.stop_propagation();
     const { tab: top, bottom, order } = sidebar();
     if (order.length < 2 || !order.includes(id)) return;
     const item = splitMenu(id, top, bottom);
-    if (!item) return;
-    const place = placeMenu(e.position, 1, globalThis.window?.viewport_size?.(), settings()?.zoom);
-    openOverlay({ mod: "herdsidian", kind: "popup", frame: "none", ...place, props: { sidebarMenu: { tab: id, op: item.op } } });
+    const place = placeMenu(e.position, item ? 2 : 1, globalThis.window?.viewport_size?.(), settings()?.zoom);
+    openOverlay({ mod: "herdsidian", kind: "popup", frame: "none", ...place, props: { sidebarMenu: { tab: id, op: item?.op ?? null } } });
   }
 
   // The search box comes and goes; hiding it clears the search.
@@ -583,7 +702,11 @@ export default class Notes extends View {
   // `order` holds the enabled tabs only: the two Notes actions go with Notes when it is hidden (AC12).
   rail(t, tab, order) {
     const k = tokens(t), notes = order.includes("notes");
-    return v_flex().id("herdsidian").size_full().pt(8).gap(4).items_center().bg(k.glass)
+    // The layout block drags the window (window_drag): a press on the rail does not.
+    return v_flex().id("herdsidian").size_full().pt(8).gap(4).items_center().bg(k.glass).on_mouse_down("left", stopPress)
+      // A drag of the rail's edge is seen, and its release drops the arm, here too (the snap, Decision 8).
+      .on_window_mouse_up("left", (e, cx) => this.released(e, cx))
+      .on_window_mouse_move((e, cx) => this.windowMoved(e, cx))
       .child(iconButton("notes-expand", t, "panel-right", "Expand sidebar", () => this.collapse()))
       .children(railTabs(t, k, { tab, order, onSelect: (id) => { if (this.host.selectTab(id) !== false) this.collapse(); } }))
       .when(notes && Boolean(this.vault), (el) => el.child(iconButton("notes-search-rail", t, "search", "Find a note", (_e, cx) => this.toggleSearch(cx))))
@@ -894,6 +1017,7 @@ export default class Notes extends View {
     const name = s.agent.program?.name ?? s.agent.app ?? "the agent", address = s.agent.address;
     const toasts = sendToasts(name, skipped, overflow);
     if (!text) return notify({ title: toasts.nothing, level: "warning" });
+    this.leaveFullForAgent();
     sendText(cx, this, { text, address, name, more: toasts.more }, { run, focused, notify });
   }
 
@@ -907,36 +1031,71 @@ export default class Notes extends View {
     // Another mod wrote { tab } or the hidden list: the stores are put right after this render, from fresh reads.
     if (repair) cx.spawn(async (cx) => { await cx.sleep(0); repairSidebar(); });
     const rail = narrow(), shown = bottom ? [tab, bottom] : [tab];
+    this.sampleSnap();
+    const { can, on } = full();
     // The Git tab in neither section: its card goes and its next show reloads (AC17, AC45, AC28). No command runs.
     if (!shown.includes("git") || rail) this.gitTab?.left();
     // The name prompt lives in the Notes tab: it closes when Notes is not shown (no cx here: render may not notify).
     if (this.actions.naming && !shown.includes("notes")) this.actions.closeNoteName();
-    const step = stepMotion(this.motion, { top: tab, shown, order, wide: !rail, width: rail ? null : this.tabsPx ?? tabsWidth(width()) });
+    // The first frame's control width: the full-width button and its gap take 36 px more of the header.
+    const firstWidth = tabsWidth(width());
+    const step = stepMotion(this.motion, { top: tab, shown, order, wide: !rail,
+      width: rail ? null : this.tabsPx ?? (firstWidth !== null && can ? firstWidth - 36 : firstWidth) });
     this.motion = step.state;
     // The first render of a switch draws the start values; one more render draws the end ones (plan Decision 4).
     if (step.again) cx.spawn(async (cx) => { await cx.sleep(0); cx.notify(); });
     if (rail) return this.rail(t, tab, order);
     const k = tokens(t);
     const frame = (id) => bodyFrame(id, id === "notes" ? this.notesTab(t, cx) : this.tabBody(id).render(t, cx), step.body);
+    // The split group is a native element with no pointer handlers: a plain column around it stops the press.
     const body = bottom
-      ? splitFrame(t, k, { top: { tab, frame: frame(tab) }, bottom: { tab: bottom, frame: frame(bottom) }, splitTop,
+      ? v_flex().flex_1().min_h(0).child(splitFrame(t, k, { top: { tab, frame: frame(tab) }, bottom: { tab: bottom, frame: frame(bottom) }, splitTop,
         // on_resize sizes are window px (plan R5); only the top panel's height is stored.
         onResize: (sizes) => {
           const top = sizes?.[0] / zoomOf();
           if (Number.isFinite(top) && top !== splitTop) setLayout({ splitTop: top });
         },
-        onClose: (_e, cx) => { setLayout({ split: null }); cx.notify(); } })
+        onClose: (_e, cx) => { setLayout({ split: null }); cx.notify(); } }))
       : frame(tab);
+    const hints = herdsidianSettings().keyHints;
+    // The snap's hint: armed by a drag and past the limit, so the squashed frame reads as a preview (Decision 8).
+    const hint = this.snapArmed && snapState(layout(), snapEnv()).over;
     return v_flex().id("herdsidian").size_full().min_h(0).bg(k.glass).text_color(t.foreground).text_size(13)
-      .child(h_flex().h(52).flex_none().relative().overflow_hidden().pl(12).pr(8).gap(8).items_center()
+      .when(on || hint, (el) => el.relative())
+      .on_window_mouse_up("left", (e, cx) => this.released(e, cx))
+      .on_window_mouse_move((e, cx) => this.windowMoved(e, cx))
+      .child(h_flex().h(52).flex_none().relative().overflow_hidden().pl(headerInset({ on, ...window(), lights: layout()?.traffic_lights, zoom: zoomOf() }))
+        .pr(8).gap(8).items_center()
         // The block's left edge is the window width minus Notes' own width, so the grid lines up with the toolbar's.
         .child(headerDots(k, "herdsidian", blockX()))
-        .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), tips: tabTips(keys(), shared("layout"), herdsidianSettings().keyHints),
+        .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), tips: tabTips(keys(), shared("layout"), hints),
           onSelect: (id, cx) => { this.host.selectTab(id); cx.notify(); },
           // The pill's old slot may be a tab hidden since: then it sits on the drawn tab.
-          order, pillTab: order.includes(step.pillTab) ? step.pillTab : tab, width: step.state.width, slide: step.slide, drag: this.tabDrag, on: this.tabOn }))
-        .child(iconButton("notes-collapse", t, "panel-right", "Collapse to rail", () => this.collapse())))
-      .child(body);
+          order, pillTab: order.includes(step.pillTab) ? step.pillTab : tab, width: step.state.width, slide: step.slide, drag: this.tabDrag, on: this.tabOn })
+          // The layout block drags the window (window_drag): only the free part of the header does.
+          .on_mouse_down("left", stopPress).when(on, (el) => el.max_w(420)))
+        // In full width the free strip after the tabs is where the window is dragged from.
+        .when(on, (el) => el.child(div().id("notes-header-drag").flex_1().h_full()))
+        .when(can, (el) => el.child(this.fullButton(t, k, on, hints)))
+        .child(iconButton("notes-collapse", t, "panel-right", "Collapse to rail", () => this.collapse()).on_mouse_down("left", stopPress)))
+      .child(body.on_mouse_down("left", stopPress))
+      .when(hint, (el) => el.child(h_flex().id("notes-snap-hint").absolute().left(0).top(0).bottom(0).gap(8).items_center()
+        .child(div().w(2).h_full().bg(t.accent))
+        .child(div().px(8).py(4).rounded(RADIUS.card).bg(t.raised).text_size(12).text_color(t.foreground).child("Release for full width"))))
+      .when(on, (el) => el.child(div().id("notes-full-edge").absolute().left(0).top(52).bottom(0).w(6).cursor_col_resize()
+        .on_mouse_down("left", (e, cx) => this.edgePressed(e, cx))))
+      .when(on && Boolean(this.edgeDrag), (el) => el.child(div().id("notes-full-edge-line").absolute().left(this.edgeDrag.x).top(0).bottom(0).w(2)
+        .bg(t.accent)));
+  }
+
+  // The full-width button: pressed look while on; the tooltip names ⇧⌘M unless key hints are off (the rule of tabTips).
+  // The binding is in "layout:herdsidian": with no layout name shared, that is the layout looked in.
+  fullButton(t, k, on, hints) {
+    const label = on ? "Exit full width" : "Full width";
+    const key = hints === "off" ? null : keyHint(keys(), "herdsidian.full", shared("layout") ?? "herdsidian");
+    return iconButton("notes-full", t, "mods/herdsidian/full-width.svg", key ? `${label}  ${key}` : label, () => this.toggleFull())
+      .when(on, (el) => el.bg(k.pill).text_color(t.foreground))
+      .on_mouse_down("left", stopPress);
   }
 
   // The Files and Git tab objects are made in init (they need init's cx); the Changes one on the first render of that tab.

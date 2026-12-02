@@ -18,7 +18,8 @@ export function routeTab({ hidden, tab }, want) {
 // shared() key holding { order, split, splitTop }: the tab order, the split pair and the divider height.
 export const SIDEBAR_LAYOUT_STORE = "herdsidian.sidebar-layout";
 
-export const SIDEBAR_WIDTH = { rail: 44, narrow: 160, start: 380, max: 760, minPanel: 120 };
+// max = the `herdsidian` block's max in layouts/herdsidian.json (a test ties the two).
+export const SIDEBAR_WIDTH = { rail: 44, narrow: 160, start: 380, max: 10000, minPanel: 120 };
 
 // A permutation of SIDEBAR_TABS: unknown and repeated ids dropped, missing ones appended in canonical order.
 export function readOrder(value) {
@@ -140,4 +141,191 @@ export function restoreWidth(stored) {
   return Number.isFinite(n) && n >= SIDEBAR_WIDTH.narrow && n <= SIDEBAR_WIDTH.max
     ? n
     : SIDEBAR_WIDTH.start;
+}
+
+// ---- Full width (ADR-0013): a state of the layout; the record holds only what to restore. ----
+
+// shared() key holding { width, left, work } while full width is on: shared because three copies read it.
+export const SIDEBAR_FULL_STORE = "herdsidian.sidebar-full";
+
+const BLOCK = "herdsidian";
+const NO_RECORD = Object.freeze({ width: SIDEBAR_WIDTH.start, left: true, work: true });
+const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const finite = (v) => typeof v === "number" && Number.isFinite(v);
+const usable = (v) => finite(v) && v > 0;
+const resize = (px) => ["layout.resize", { id: BLOCK, px }];
+
+// Its own tree walk, so this file stays pure (layout.js imports herdr).
+function findNode(node, id) {
+  if (!isRecord(node)) return null;
+  if (node.id === id) return node;
+  if (!Array.isArray(node.children)) return null;
+  for (const child of node.children) {
+    const hit = findNode(child, id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The facts the rules read. "Hidden" is `hidden === true`: a node never hidden has no `hidden` key.
+function readTree(tree) {
+  const block = findNode(tree, BLOCK);
+  const work = findNode(tree, "work");
+  const left = findNode(tree, "sidebar");
+  const max = block?.max;
+  const can = !!block && !!work && (max === undefined || max === null || (typeof max === "number" && max >= SIDEBAR_WIDTH.max));
+  const size = block?.size;
+  // Sized in px: a weight beside a px still reads as a weight size.
+  const px = isRecord(size) && typeof size.weight !== "number" && finite(size.px) ? size.px : null;
+  const blockHidden = block?.hidden === true;
+  const workHidden = work?.hidden === true;
+  const divider = isRecord(tree) && isRecord(tree.divider) ? tree.divider.width : undefined;
+  return {
+    can,
+    on: can && !blockHidden && workHidden && px === null,
+    px,
+    blockHidden,
+    workHidden,
+    left,
+    leftShown: !!left && left.hidden !== true,
+    divider,
+  };
+}
+
+// The stored record -> { width, left, work } or null. width: "rail" or a finite number above 0.
+export function readFull(raw) {
+  if (!isRecord(raw)) return null;
+  if (raw.width !== "rail" && !usable(raw.width)) return null;
+  return { width: raw.width, left: raw.left !== false, work: raw.work !== false };
+}
+
+// The shows that bring back what the record says was shown; never one for a column already shown.
+function showCommands(t, r) {
+  const commands = [];
+  if (r.work && t.workHidden) commands.push(["layout.show", { id: "work" }]);
+  if (r.left && t.left && t.left.hidden === true) commands.push(["layout.show", { id: "sidebar" }]);
+  return commands;
+}
+
+const recordPx = (r) => (r.width === "rail" ? SIDEBAR_WIDTH.rail : restoreWidth(r.width));
+
+// The plan to turn full width on: null when it cannot, is on already, or the block is hidden. Else { record, commands };
+// the caller stores `record` first. A usable `width` (the snap's released width) replaces the table's.
+export function fullOn(tree, options) {
+  const t = readTree(tree);
+  if (!t.can || t.on || t.blockHidden) return null;
+  let width = t.px === null ? SIDEBAR_WIDTH.start : t.px < SIDEBAR_WIDTH.narrow ? "rail" : t.px;
+  if (usable(options?.width)) width = options.width;
+  const commands = [];
+  if (t.leftShown) commands.push(["layout.hide", { id: "sidebar" }]);
+  if (!t.workHidden) commands.push(["layout.hide", { id: "work" }]);
+  commands.push(["layout.resize", { id: BLOCK, weight: 1 }]);
+  return { record: { width, left: t.leftShown, work: !t.workHidden }, commands };
+}
+
+// The plan to turn it off: null when it cannot, else { commands, width }. A missing or damaged record restores 380
+// with both columns. rail: true ends as the rail; a usable px (the handle, the settle) replaces the record's px.
+// width: the record's width to keep as the rail's "width before", or null for a rail record.
+export function fullOff(tree, raw, options) {
+  const t = readTree(tree);
+  if (!t.can) return null;
+  const r = readFull(raw) ?? NO_RECORD;
+  let px = recordPx(r);
+  if (usable(options?.px)) px = options.px;
+  if (options?.rail === true) px = SIDEBAR_WIDTH.rail;
+  return {
+    commands: [resize(px), ...showCommands(t, r)],
+    width: typeof r.width === "number" ? restoreWidth(r.width) : null,
+  };
+}
+
+// The snap limit of `t` with the left sidebar counted when `leftBack`; null for an unknown viewport.
+function limitOf(t, leftBack, env) {
+  const e = isRecord(env) ? env : {};
+  const leftPx = leftBack && finite(t.left?.size?.px) ? t.left.size.px : 0;
+  return normalMax({ viewport: e.viewport, left: leftPx, divider: t.divider, fontSize: e.fontSize, cellWidth: e.cellWidth });
+}
+
+// work is hidden but the sidebar is not full: bring the window back (never empty, so work is always shown).
+function settlePlan(t, record, env) {
+  if (!t.can || !t.workHidden || t.on) return null;
+  const r = { ...(record ?? NO_RECORD), work: true };
+  if (t.px === null) return { commands: [resize(recordPx(r)), ...showCommands(t, r)] };
+  // A px with no record: work was hidden by the person, not by full width.
+  if (!record) return null;
+  // The limit counts the left sidebar the settle brings back, so the settled layout is not over at once.
+  const limit = limitOf(t, t.leftShown || r.left, env);
+  const released = limit === null ? t.px : releaseWidth(t.px, limit);
+  return { commands: [...(released !== t.px ? [resize(released)] : []), ...showCommands(t, r)] };
+}
+
+// What the layout tree and the record say: { can, on, record, settle }. `on` comes from the layout alone.
+// env = { viewport, fontSize, cellWidth } (optional): a kept px is first resized to releaseWidth(px, limit).
+export function fullState(tree, raw, env) {
+  const t = readTree(tree);
+  const record = readFull(raw);
+  return { can: t.can, on: t.on, record, settle: settlePlan(t, record, env) };
+}
+
+// The header's left padding in px: clears the macOS window buttons in full width with no title bar.
+export function headerInset(options) {
+  const o = isRecord(options) ? options : {};
+  const lights = o.lights;
+  if (!o.on || o.platform !== "macos" || o.titlebar !== "none" || o.fullscreen) return 12;
+  if (!Array.isArray(lights) || !finite(lights[0])) return 12;
+  return Math.max(12, (lights[0] + 64) / (usable(o.zoom) ? o.zoom : 1));
+}
+
+// ---- The snap rule (Decisions 8 and 9). All sizes in layout px (screen px / zoom). ----
+
+export const SNAP = { cols: 60, floor: 360, cell: 0.6, chrome: 22, back: 40, grab: 24, font: 14 };
+
+// The narrowest work column that is still usable: SNAP.cols terminal columns plus the chrome, never under the floor.
+export function workMin(options) {
+  const o = isRecord(options) ? options : {};
+  const font = usable(o.fontSize) ? o.fontSize : SNAP.font;
+  const cell = usable(o.cellWidth) ? o.cellWidth : 1;
+  // The epsilon keeps a float error such as 396.00000000000006 from adding 1 px.
+  return Math.max(SNAP.floor, Math.ceil(SNAP.cols * font * SNAP.cell * cell - 1e-9) + SNAP.chrome);
+}
+
+// The widest normal sidebar; null when the viewport is not a number above 0. A left sidebar of 0 takes no divider.
+export function normalMax(options) {
+  const o = isRecord(options) ? options : {};
+  if (!usable(o.viewport)) return null;
+  const left = usable(o.left) ? o.left : 0;
+  const divider = finite(o.divider) && o.divider >= 0 ? o.divider : 1;
+  return o.viewport - (left > 0 ? left + divider : 0) - divider - workMin(o);
+}
+
+// env = { viewport, fontSize, cellWidth } -> { limit, over, width }. over: a px-sized sidebar beside a shown work
+// column, past a limit of at least narrow, in a layout that can do full width.
+export function snapState(tree, env) {
+  const t = readTree(tree);
+  const limit = limitOf(t, t.leftShown, env);
+  const over =
+    t.can && !t.blockHidden && !t.workHidden && t.px !== null &&
+    limit !== null && limit >= SIDEBAR_WIDTH.narrow && t.px > limit;
+  return { limit, over, width: over ? releaseWidth(t.px, limit) : null };
+}
+
+const isSample = (s) => isRecord(s) && finite(s.px) && finite(s.viewport);
+
+// A drag step: the px changed in the same viewport (not a window resize) and is not the px the sidebar asked for.
+export function dragSeen(prev, now, ownPx) {
+  return isSample(prev) && isSample(now) && prev.viewport === now.viewport && prev.px !== now.px && now.px !== ownPx;
+}
+
+// px clamped to narrow .. limit - SNAP.back (never under narrow). No limit -> restoreWidth(px).
+export function releaseWidth(px, limit) {
+  if (!finite(limit)) return restoreWidth(px);
+  const n = finite(px) ? px : SIDEBAR_WIDTH.start;
+  return Math.max(SIDEBAR_WIDTH.narrow, Math.min(n, limit - SNAP.back));
+}
+
+// The handle's release: null for a click (x under SNAP.grab) or unknown sizes, else the released width.
+export function edgeRelease(options) {
+  const o = isRecord(options) ? options : {};
+  if (!finite(o.x) || o.x < SNAP.grab || !usable(o.viewport)) return null;
+  return releaseWidth(o.viewport - o.x, finite(o.limit) ? o.limit : null);
 }

@@ -1,9 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+### New
+- **Full-width sidebar.** Press ⇧⌘M, the new header button or Settings → Layout → Full width to give the right sidebar the whole window; press again to go back to the width you had.
+- **Snap when you drag it wide.** Drag the sidebar so wide that the terminals would get too narrow and it snaps to full width when you let go; drag the left edge back to bring the columns back.
+
 ## 1.4.0
 
 ### New
-- **Hide the tabs you do not use.** Open the palette (⌘K), go to Settings → Sidebar tabs, and turn a tab off. One tab always stays.
+- **Hide the tabs you do not use.** Open the palette (⌘K), go to Settings → Sidebar tabs, and turn a tab off, or right-click a tab and choose Hide tab. One tab always stays.
 - **A welcome for new users.** A short tour of the right sidebar and the main keys, shown once on first start. Open it again from Settings → Help.
 - **What's new.** Help shows the notes of the installed version. After an update, the notes of the versions in between open once.
 
