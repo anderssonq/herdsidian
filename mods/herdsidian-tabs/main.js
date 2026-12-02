@@ -3,16 +3,18 @@
 // Colors come from theme() through ./tokens.js (ADR-0001). The drag / rename / menu
 // code is the shipped code; only the render chain is restyled.
 // This mod also routes the right-sidebar keys (⇧⌘E, ⇧⌘G, ⇧⌘H, ⌘⇧O) and the palette rows to the sidebar.
+// A second copy, the layout's floating `herdsidian-router` (props.router), draws nothing and does these
+// always-on jobs while the work column is hidden (full width, ADR-0014).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, keys, nextCommand, appHome, readTextFile, writeTextFile } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, keys, nextCommand, appHome, readTextFile, writeTextFile, props } from "herdr";
 import { CLEAR, RADIUS, alpha, tokens } from "./tokens.js";
 import { gutterColor, gutterOf, syncGutter } from "./glass.js";
 import { dot, glow, headerDots, icon } from "./ui.js";
 import { find } from "./layout.js";
 import { SIDEBAR_TABS, keyHint, showKeyHint } from "./keys.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, readHidden, resolveSidebar, routeTab } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, readHidden, resolveSidebar, routeTab, fullOff, fullState } from "./sidebar.js";
 import { RELEASE_STORE, hasLegacyStores, releaseGate, releaseOverlay } from "./release.js";
 import { settings as herdsidianSettings } from "./settings.js"; // herdr has its own settings()
 import { pillBox, pillSnap } from "./pill.js";
@@ -26,8 +28,28 @@ const GUTTER_SETTLE = 800;
 export const blockX = (root, sidebar) =>
   sidebar && !sidebar.hidden ? (sidebar.size?.px ?? 0) + (root?.divider?.width ?? 0) : 0;
 
+const workHidden = () => find(layout(), "work")?.hidden === true;
+
+// The sizes the snap limit reads, in layout px (viewport_size() is in screen px).
+function sizes() {
+  const s = settings(), zoom = s?.zoom || 1;
+  const viewport = globalThis.window?.viewport_size?.()?.width;
+  return { viewport: typeof viewport === "number" ? viewport / zoom : null, fontSize: s?.font_size, cellWidth: s?.terminal_cell_width };
+}
+
+const fullNow = () => fullState(layout(), shared(SIDEBAR_FULL_STORE), sizes());
+
+// What the settle reads of the tree (H, W and the block's size): the same one is not run twice in a row.
+function settleKey() {
+  const block = find(layout(), "herdsidian");
+  return JSON.stringify([block?.hidden === true, workHidden(), block?.size ?? null]);
+}
+
 export default class Tabs extends View {
   init(_props, cx) {
+    this.router = Boolean(props()?.router);
+    this.settleQueued = false;
+    this.settled = null; // settleKey() of the last settle run
     this.pressed = null;
     this.hovered = null; // the tab under the pointer: where the "modifier" key hint shows
     this.sizes = new Map(); // tab id -> painted width in px, from on_size_change
@@ -41,10 +63,15 @@ export default class Tabs extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (SIDEBAR_TABS.includes(c)) this.route(c);
+        if (SIDEBAR_TABS.includes(c) && this.routes()) this.route(c);
         cx.notify();
       }
     });
+  }
+
+  // Exactly one copy routes, whatever Herdr delivers: the toolbar while work is shown, the router while it is hidden.
+  routes() {
+    return this.router === workHidden();
   }
 
   // The sidebar block hides on its own tab, shows when hidden, and only switches tab otherwise.
@@ -57,7 +84,35 @@ export default class Tabs extends View {
     const drawn = resolveSidebar(stored, shared(SIDEBAR_LAYOUT_STORE), hiddenRaw).tab;
     const r = routeTab({ hidden: !block || Boolean(block.hidden), tab: drawn }, want);
     if (r.tab !== stored?.tab) setShared(SIDEBAR_STORE, { tab: r.tab });
+    // A hide in full width leaves it first, in the same turn, so no empty window is drawn (AC25).
+    if (r.commands.some(([name]) => name === "layout.hide") && fullNow().on) this.leaveFull();
     for (const [name, args] of r.commands) run(name, args);
+  }
+
+  // The fullOff commands, then the record is cleared.
+  leaveFull() {
+    const off = fullOff(layout(), shared(SIDEBAR_FULL_STORE));
+    if (!off) return;
+    for (const [name, args] of off.commands) run(name, args);
+    setShared(SIDEBAR_FULL_STORE, null);
+  }
+
+  // The router copy's net: work hidden but the sidebar no longer full (hidden by a key, or dragged to a px) ->
+  // the window comes back (ADR-0013). Deferred one turn and read again, so a full width turned on meanwhile stays.
+  settleFull(cx) {
+    const key = settleKey();
+    if (!fullNow().settle) { this.settled = null; return; }
+    if (this.settleQueued || key === this.settled) return;
+    this.settleQueued = true;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      this.settleQueued = false;
+      const now = fullNow(), nowKey = settleKey();
+      if (!now.settle || nowKey === this.settled) return;
+      this.settled = nowKey;
+      for (const [name, args] of now.settle.commands) run(name, args);
+      if (shared(SIDEBAR_FULL_STORE) != null) setShared(SIDEBAR_FULL_STORE, null);
+    });
   }
 
   // The start gate: once per copy, after the first render that finds the herdsidian block (hidden or not).
@@ -104,8 +159,16 @@ export default class Tabs extends View {
 
   render(cx) {
     const t = theme();
+    // Exactly one copy keeps the gutter: the one that routes.
+    const gutterHere = this.routes();
+    if (this.router) {
+      if (gutterHere) this.keepGutter(t, shared("layout"), cx);
+      this.checkRelease(cx);
+      this.settleFull(cx);
+      return div();
+    }
     const k = tokens(t);
-    this.keepGutter(t, shared("layout"), cx);
+    if (gutterHere) this.keepGutter(t, shared("layout"), cx);
     this.checkRelease(cx);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];

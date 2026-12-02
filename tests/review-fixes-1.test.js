@@ -15,10 +15,10 @@ const { makeNamedNote } = await import("../mods/herdsidian/vault-io.js");
 const ORDER = ["notes", "files", "changes", "git"];
 const SWAPPED = ["files", "notes", "changes", "git"];
 
-test("finding 1 the README and RECIPE layout examples say max 760", () => {
+test("finding 1 the README and RECIPE layout examples say max 10000", () => {
   for (const file of ["README.md", "RECIPE.md"]) {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-    assert.ok(text.includes('"max": 760'), `${file} shows max 760`);
+    assert.ok(text.includes('"max": 10000'), `${file} shows max 10000`);
     assert.ok(!text.includes('"max": 720'), `${file} no longer shows max 720`);
   }
 });

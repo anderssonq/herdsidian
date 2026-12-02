@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+### New
+- **Full-width sidebar.** Press ⇧⌘M, the new header button or Settings → Layout → Full width to give the right sidebar the whole window; press again to go back to the width you had.
+- **Snap when you drag it wide.** Drag the sidebar so wide that the terminals would get too narrow and it snaps to full width when you let go; drag the left edge back to bring the columns back.
+
 ## 1.4.0
 
 ### New

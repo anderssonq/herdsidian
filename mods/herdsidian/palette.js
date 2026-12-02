@@ -114,12 +114,12 @@ export const agentSig = (agents) => agents
   .join("\n");
 
 // The list memo key: everything buildList and commandList read.
-export function modelKey({ query, tab, notes, notesError, doc, linking, starter, agents, order, layoutName, bindings, hasList, settings, sidebarHidden, sidebarRail, sidebarTab, themes, family, appearance, archived, glass = null, hiddenTabs = [] }) {
+export function modelKey({ query, tab, notes, notesError, doc, linking, starter, agents, order, layoutName, bindings, hasList, settings, sidebarHidden, sidebarRail, sidebarTab, themes, family, appearance, archived, glass = null, hiddenTabs = [], full = null }) {
   return [
     query, tab, notes, notesError, doc, linking, starter, agentSig(agents),
     JSON.stringify(order ?? null), layoutName, JSON.stringify(bindings), hasList,
     JSON.stringify(settings ?? null), sidebarHidden, sidebarRail, sidebarTab,
-    JSON.stringify(themes ?? null), family, appearance, JSON.stringify(archived ?? null), glass, hiddenTabs.join(","),
+    JSON.stringify(themes ?? null), family, appearance, JSON.stringify(archived ?? null), glass, hiddenTabs.join(","), full,
   ];
 }
 
@@ -231,8 +231,22 @@ export function moreSettings({ hiddenTabs = [] }) {
   ];
 }
 
+// The Layout row of full width. `on` is a boolean.
+export const fullRow = (on) => ({ id: "full-width", label: "Full width", detail: on ? "On" : "Off",
+  action: { type: "run", name: "herdsidian.full", args: {} } });
+
 // The whole Settings tab: paletteSettings, then the sections above.
-export const settingsTab = (inputs) => [...paletteSettings(inputs), ...moreSettings(inputs)];
+export const settingsTab = (inputs) => {
+  const sections = [...paletteSettings(inputs), ...moreSettings(inputs)];
+  if (typeof inputs.full !== "boolean") return sections;
+  const row = fullRow(inputs.full);
+  return sections.map((s) => {
+    if (s.title !== "Layout") return s;
+    const at = s.rows.findIndex((r) => r.id === "sidebar-width");
+    const rows = at < 0 ? [...s.rows, row] : [...s.rows.slice(0, at + 1), row, ...s.rows.slice(at + 1)];
+    return { ...s, rows };
+  });
+};
 
 // The target space's context: { where, linked: Set, contextPaths }. target = { agent, space, liveIds? }.
 export function scene({ doc, target, vault, cwd, auto, all, home }) {

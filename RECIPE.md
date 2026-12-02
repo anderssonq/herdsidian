@@ -141,7 +141,7 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      bar with every provider, the focused one first and tagged "focused pane", and opencode's
      7-day cost, Kiro's and Grok's monthly use. From 90 % the percent and the bar use
      `blocked`. The theme name is not here (it lives in Settings). `⇧⌘P` still opens commands.
-3. **Right sidebar** (the `herdsidian` block), 380 px (min 44, max 760), hidden until
+3. **Right sidebar** (the `herdsidian` block), 380 px (min 44, max 10000, `window_drag`), hidden until
    `⇧⌘O`, `⇧⌘E`, `⇧⌘G` or `⇧⌘H`. Same glass as the left sidebar. Header 52 px with a
    segmented control of four equal tabs, **Notes · Files · Changes · Git**, then the
    collapse button. Each tab's tooltip carries its key ("Notes  ⇧⌘O", none when Key hints
@@ -157,7 +157,12 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
    Welcome and What's new: the toolbar copy opens a window once per install (welcome) and once
    per update (notes since `lastSeen`), from `shared("herdsidian.release")` =
    `{ welcomed, lastSeen }`. `⌘K` → Settings → **Help** opens both again.
-   The edge drags up to 760 px. Switching tabs animates: the selected pill slides 180 ms
+   `max` is 10000, so full width fits (Herdr clamps a size above `max` to `max`). A drag of the
+   edge past the work column's limit snaps to full width at the release. Full width (`⇧⌘M`, the header button, Settings → Layout) hides the
+   `sidebar` and `work` blocks and gives the right sidebar the width; see "How it behaves".
+   The layout root also has a floating `herdsidian-router` copy of `herdsidian-tabs`
+   (`router: true`): it stays alive while `work` is hidden and does the always-on jobs there,
+   because the toolbar lives inside `work`. Switching tabs animates: the selected pill slides 180 ms
    `ease-out` (`left` and `width`), and the new tab's body fades in and slides 8 px over
    160 ms `ease-out`. The active pill of the pane tab bar slides 180 ms `ease-out`.
    Drag a segment to reorder the four tabs; the keys follow the tab. Right-click a segment:
@@ -311,6 +316,15 @@ Look (layout root):
 
 ## How it behaves
 
+- **Full width.** `⇧⌘M` (`herdsidian.full`, a toggle; `herdsidian.full-off` only leaves) hides
+  `sidebar` and `work` and resizes the right sidebar to the weight that fills the window. The
+  shared key `herdsidian.sidebar-full` = `{ width, left, work }` holds only what to restore;
+  "on" is read from the layout. A drag that would squash the work column snaps into full
+  width, and a handle at the edge drags back out. The settle rule: if the layout is left
+  with `work` hidden by something else, the router copy restores the record, and the window is
+  never left empty. **Collapse to rail** in full width ends it and collapses to the rail.
+  Agent notices still show (the toast passes `work` visibility to `watched`), and **Go to agent**
+  runs `herdsidian.full-off` first. In full width `⌘J` and `⌥⌘1-9` do nothing: the Agents list is hidden.
 - Agent statuses are Herdr's own (`guide-agents` is a clone of `agents`):
   working spinner, blocked "Needs you" (the shared pill), done dot, idle ring (1.5 px, in the
   theme's `idle`).
@@ -452,8 +466,10 @@ Look (layout root):
   pane header → `herdsidian-pane`, `workspace-status` → `herdsidian-status`,
   and a last root child
   `{ "id": "herdsidian", "type": "block", "hidden": true, "size": { "px": 380 },
-  "min": 44, "max": 760, "content": { "mod": "herdsidian" } }`. The root also
-  sets `"toast": "herdsidian-toast"`.
+  "min": 44, "max": 10000, "window_drag": true, "content": { "mod": "herdsidian" } }`. The root also
+  sets `"toast": "herdsidian-toast"` and a `floating` entry, `herdsidian-router` (the
+  `herdsidian-tabs` mod with `props.router`), so full width keeps a live toolbar copy while
+  `work` is hidden. Copy the layout file again when you update from before 1.5.0.
 - The eight mods:
 
   | Mod | Role |
@@ -655,6 +671,10 @@ Look (layout root):
 
 ## Watch out
 
+- A layout command cannot exceed a block's `max`: that is why the right sidebar has `max` 10000.
+- Never `layout.set`: change layout state only with `layout.show`, `layout.hide` and `layout.resize`.
+- A second copy of the toolbar mod (the floating router) must check `routes()` so exactly one
+  copy does each always-on job.
 - `TextView` is exported by `gpui-base`, not `gpui-kit`.
 - Theme files want `#rrggbb` (no alpha). Layout colors such as the pane
   border and the divider accept `#rrggbbaa`. The glass comes from the mods,

@@ -94,7 +94,12 @@ herdsidian: ~/code/acme-api
 
 - **One right sidebar, four tabs.** **Notes · Files · Changes · Git**, 380 px, so the
   terminal keeps its room. `⇧⌘E` opens Files, `⇧⌘G` Changes, `⇧⌘H` Git and `⇧⌘O` Notes. The key of the
-  tab already shown hides the sidebar. Each tab's tooltip shows its key. The tab you chose is remembered. It collapses to a 44 px rail with one icon per tab. Drag its edge to make it up to 760 px wide. Drag a tab to reorder the tabs. Right-click a tab: **Open below** shows a second tab under the first, with a draggable divider; **Close below** removes it.
+  tab already shown hides the sidebar. Each tab's tooltip shows its key. The tab you chose is remembered. It collapses to a 44 px rail with one icon per tab. Drag its edge to make it wider; past the work column's limit it snaps to full width. Drag a tab to reorder the tabs. Right-click a tab: **Open below** shows a second tab under the first, with a draggable divider; **Close below** removes it.
+- **Full width.** `⇧⌘M`, the button in the sidebar header, or Settings → Layout makes the right
+  sidebar take the whole window. Press it again to go back to the width you had. Drag the edge
+  past the work column and it snaps into full width; a handle at the edge drags it back out.
+  Agent notices still show in full width, and **Go to agent** leaves it first. It needs the
+  Herdsidian layout (see Install).
 - **Notes tab.** Folders, notes and search. Read mode renders
   frontmatter, headings and links; `⌘E` switches to Edit and `⌘S` saves. A button copies the
   note's full path. Any folder of Markdown files works; Obsidian is not needed. **New note** asks for a name; an empty name gives `Untitled.md`. `:` is refused in names.
@@ -201,7 +206,9 @@ Then press `⇧⌘O` and **Choose a vault**.
    `mods/herdsidian-tabs`: the new toolbar opens a window that only the new herdsidian mod can draw.
 2. Merge the `layout:herdsidian` and `mod:herdsidian` sections of `keys.json` into
    `~/.config/herdr-app/keys.json`. If you edited that file before the Git tab, add this line
-   to `layout:herdsidian`: `"cmd-shift-h": "herdsidian-tabs.git"`.
+   to `layout:herdsidian`: `"cmd-shift-h": "herdsidian-tabs.git"`. For full width add
+   `"cmd-shift-m": "herdsidian.full"`. **Copy `layouts/herdsidian.json` again** if you installed
+   before 1.5.0: full width needs its new `max` and the router block.
 3. Check the mods:
    ```sh
    cd ~/.config/herdr-app/mods
@@ -221,8 +228,10 @@ Herdr's own layouts are read-only, so clone one first:
 
 ```json
 { "id": "herdsidian", "type": "block", "hidden": true, "size": { "px": 380 },
-  "min": 44, "max": 760, "content": { "mod": "herdsidian" } }
+  "min": 44, "max": 10000, "content": { "mod": "herdsidian" } }
 ```
+
+Full width needs the Herdsidian layout (it hides the `work` column and has a floating copy of the toolbar), so it does nothing in your own layout.
 
 Then bind a key in `keys.json`, for example
 `"layout:my-layout": { "cmd-shift-o": "layout.toggle:herdsidian" }`, and add the
@@ -237,6 +246,7 @@ Then bind a key in `keys.json`, for example
 | Keys | What it does |
 |---|---|
 | `⇧⌘O` | Show the right sidebar on Notes; pressed on Notes, hide it |
+| `⇧⌘M` | Full width: the right sidebar takes the whole window; pressed again, back to your width |
 | `⇧⌘E` / `⇧⌘G` / `⇧⌘H` | Show the right sidebar on Files / Changes / Git; pressed on that tab, hide it |
 | `⌘J` | Focus the next agent that needs you (wraps) |
 | `⌘L` | Link the open note to the focused agent's space (no note open: open the picker) |
@@ -425,9 +435,12 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 - **Hidden tabs** (`herdsidian.sidebar-hidden`) is a list of tab ids kept in Herdr's shared
   store, written by the palette copy of `herdsidian`. It holds no path or note text and starts
   no program.
+- **Full width** (`herdsidian.sidebar-full`) is `{ width, left, work }` in the same store, kept only
+  while full width is on: what to restore when you leave it. Whether it is on comes from the layout.
+  It holds no path or note text and starts no program.
 - **Release record** (`herdsidian.release`) is `{ welcomed, lastSeen }` in the same store: the
   version you last saw, so the welcome shows once and What's new once per update. A start
-  reads it, the toolbar writes it, and nothing leaves your machine.
+  reads it, the toolbar (or, in full width, its router copy) writes it, and nothing leaves your machine.
 - The **Files** tab is code moved from a copy of Herdr's `files` (0.1.13) into the `herdsidian`
   mod; its folder icon is the vault's folder, in the accent color. It does not get later fixes
   to Herdr's `files`. The **Changes** tab is our own list: Herdr's `changes` mod cannot be
@@ -441,6 +454,7 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 - The context file is not reloaded live: a change from another Herdr window shows after
   you relink or reopen.
 - The note list and search cover up to 5,000 notes.
+- In full width `⌘J` and `⌥⌘1-9` do nothing, because the Agents list is hidden.
 - The palette finds your vault only after Notes was shown once (`⇧⌘O`) since the install.
 - Built and tested on macOS (the keys use `⌘`). Linux should work but is untested.
   Windows is not supported.
