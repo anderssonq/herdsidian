@@ -76,9 +76,13 @@ export function realHost({ root, trash = "ok", realTrash = false } = {}) {
   };
 
   async function exec(cmd, args = [], opts = {}) {
-    if (basename(cmd) === "trash") return realTrash ? realTrashCall(args) : fakeTrash(args);
+    // Names in any case: macOS finds /usr/bin/Trash and TRASH as the Trash program.
+    const name = basename(cmd).toLowerCase();
+    if (name === "trash") return realTrash ? realTrashCall(args) : fakeTrash(args);
     // No shell may reach the Trash behind the guard.
-    if (["sh", "bash", "zsh"].includes(basename(cmd)) && args.some((a) => /\btrash\b/.test(a))) throw new Error("exec: a shell may not call trash");
+    if (SHELLS.includes(name) && shellCallsTrash(args)) throw new Error("exec: a shell may not call trash");
+    // Nor another program that runs its arguments (env, find -exec, xargs).
+    if (!SHELLS.includes(name) && args.some(namesTrash)) throw new Error("exec: an argument may not call trash");
     return run(cmd, args, { cwd: opts.cwd, maxBuffer: MAX_OUTPUT, encoding: "utf8" }).then(done, failed);
   }
 
@@ -107,6 +111,23 @@ export function realHost({ root, trash = "ok", realTrash = false } = {}) {
   }
 
   return { exec, readTextFile, writeTextFile, root, calls };
+}
+
+const SHELLS = ["sh", "bash", "zsh", "dash", "ksh", "fish"];
+// A word that is the Trash program, alone or by path, in any case ("trash f", "/usr/bin/Trash"); "trash/x.png" is not one.
+const TRASH_WORD = /(^|\s)(\S*\/)?trash(\s|$)/i;
+
+// An argument that is the Trash program (basename "trash" in any case) or holds it as a word (a script word
+// split from "$1"); a data path passes.
+const namesTrash = (a) => typeof a === "string" && (basename(a).toLowerCase() === "trash" || TRASH_WORD.test(a));
+
+// Script text (the argument after -c, or every argument without -c) may not name trash; of the other
+// arguments namesTrash() decides.
+function shellCallsTrash(args) {
+  const c = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
+  const script = c === -1 ? args : [args[c + 1] ?? ""];
+  if (script.some((a) => /\btrash\b/i.test(a))) return true;
+  return c !== -1 && args.some((a, i) => i !== c + 1 && namesTrash(a));
 }
 
 function isLink(path) {

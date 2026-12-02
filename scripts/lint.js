@@ -143,22 +143,34 @@ for (const p of modFiles.filter((p) => p.endsWith(".js") && !shared(p))) {
 // 3. The pure files stay testable under node: no herdr, gpui-kit or gpui-base import.
 // 4. Deletes go to the Trash through the host (AC49): no rm, rmdir or unlink in mods/herdsidian.
 // The no-submit rule (2) also covers palette-main.js, palette.js, palette-view.js and send.js.
-const pure = new Set(["notes", "context", "graph", "palette", "send", "actions", "refs", "files-tree", "changes", "fold", "theme-pick", "sidebar", "diff-pane", "git-log", "git-lanes", "git-model", "git-actions", "git-run", "glass", "release", "changelog", "welcome"].map((n) => `mods/herdsidian/${n}.js`));
+const pure = new Set(["notes", "context", "graph", "palette", "send", "actions", "refs", "files-tree", "changes", "fold", "theme-pick", "sidebar", "diff-pane", "git-log", "git-lanes", "git-model", "git-actions", "git-run", "glass", "release", "changelog", "welcome", "note-images", "image-resolve", "image-size"].map((n) => `mods/herdsidian/${n}.js`));
 // Pure files of other mods (checked: none imports herdr, gpui-kit or gpui-base).
 for (const p of ["mods/herdsidian-status/usage-status.js", "mods/herdsidian-status/blocked.js", "mods/guide-agents/blocked.js", "mods/herdsidian-status/agent-files.js", "mods/guide-agents/agent-files.js", "mods/herdsidian-status/usage-month.js", "mods/guide-agents/agent-context.js", "mods/guide-spaces/archive.js", "mods/guide-agents/archive.js", "mods/herdsidian/archive.js", "mods/herdsidian/diff.js", "mods/guide-agents/agent-session.js", "mods/herdsidian-tabs/release.js"]) pure.add(p);
 const hostImport = /\bfrom\s*["'](herdr|gpui-kit|gpui-base)["']|\bimport\s*["'](herdr|gpui-kit|gpui-base)["']/;
 const paintPath = /(?<!globalThis\.)\bwindow\.paint_path/;
 const submitCall = /terminal\.(send|keys)\b|hc\(\s*\[\s*["'](send|keys)["']|["']enter["']|\btask\s*:/;
 const destructive = /\b(?:exec\(|run\((?:\s*\w+\s*,)?)\s*["'`](?:[\w./-]*\/)?(rm|rmdir|unlink)["'`]|["'`][^"'`\n]*\brm -/;
+// The one delete: image-io.js removes a cache copy with exactly this call, fixed arguments, one path (rm -f -- <path>).
+const cacheDelete = /exec\("\/bin\/rm", \["-f", "--", [A-Za-z_$][\w$]*\]\)/;
+const fsPromises = /\b(?:from|import|require\()\s*\(?\s*["'`](?:node:)?fs\/promises["'`]/;
+const findDelete = /["'`](?:[^"'`\n]*\s)?-delete\b/; // the find flag, not a name like "confirm-delete"
 for (const p of modFiles.filter((p) => p.endsWith(".js"))) {
   const inNotes = /^mods\/herdsidian\/[^/]+\.js$/.test(relative(root, p));
+  const ioFile = relative(root, p) === "mods/herdsidian/image-io.js";
+  let deletes = 0;
   readFileSync(p, "utf8").split("\n").forEach((line, i) => {
     if (paintPath.test(line)) {
       fail(p, `line ${i + 1}: use globalThis.window.paint_path (herdr's window import shadows the gpui global, F2)`);
     }
     if (pure.has(relative(root, p)) && hostImport.test(line)) fail(p, `line ${i + 1}: pure file must not import herdr, gpui-kit or gpui-base`);
     if (inNotes && submitCall.test(line)) fail(p, `line ${i + 1}: Send to agent must paste, never submit (AC27)`);
-    if (inNotes && destructive.test(line)) fail(p, `line ${i + 1}: no rm, rmdir or unlink: deletes go to the Trash through the host (AC49)`);
+    if (inNotes) {
+      const exempt = ioFile && cacheDelete.test(line) && !destructive.test(line.replace(cacheDelete, ""));
+      if (exempt && ++deletes > 1) fail(p, `line ${i + 1}: image-io.js: one delete call only`);
+      else if (!exempt && destructive.test(line)) fail(p, `line ${i + 1}: no rm, rmdir or unlink: deletes go to the Trash through the host (AC49)`);
+      if (findDelete.test(line)) fail(p, `line ${i + 1}: no find -delete: cache deletes go through the one rm call in image-io.js`);
+    }
+    if (fsPromises.test(line)) fail(p, `line ${i + 1}: no fs/promises: it follows links on unlink (use the host exec)`);
     if (inNotes && /\btext_color\(\s*t\.dim\b/.test(line)) fail(p, `line ${i + 1}: dim is never a text color: use muted or foreground (ADR-0001)`);
   });
 }

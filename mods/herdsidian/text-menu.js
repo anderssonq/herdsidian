@@ -24,10 +24,12 @@ const ROWS = {
   "copy-line": { label: "Copy line" },
   "copy-hunk": { label: "Copy hunk" },
   "open-files": { label: "Open in Files" },
+  "copy-image-path": { label: "Copy image path" },
+  "reveal-image": { label: "Reveal in Finder" },
 };
 
 // The ops that Notes runs; every other row is a copy the popup does itself.
-export const NOTES_OPS = ["cut", "paste", "select-all", "send", "edit", "open-files"];
+export const NOTES_OPS = ["cut", "paste", "select-all", "send", "edit", "open-files", "reveal-image"];
 
 const SEP = "-";
 const LAYOUT = {
@@ -35,6 +37,7 @@ const LAYOUT = {
   edit: ["cut", "copy", "paste", "select-all", SEP, "send", "copy-path"],
   file: ["copy", "select-all", SEP, "copy-ref", "copy-rel", "copy-path", "send"],
   diff: ["copy-line", "copy-hunk", SEP, "copy-ref", "copy-path", "open-files"],
+  image: ["copy-image-path", "reveal-image"],
 };
 
 // `on`: the ids that apply now. A row that does not apply is shown disabled, so the menu keeps its shape;
@@ -122,6 +125,11 @@ export function readMenu({ selection, markdown, path }) {
     if (r && typeof markdown === "string" && r.end > r.start && r.end <= markdown.length) texts["copy-md"] = markdown.slice(r.start, r.end);
   }
   return { items: textMenuItems("read", [...Object.keys(texts), "edit"]), texts };
+}
+
+// The menu of an image in a note: copy its real path, or reveal it in Finder (a Notes op). Notes opens it only for a shown file.
+export function imageMenu({ path }) {
+  return { items: textMenuItems("image", ["copy-image-path", "reveal-image"]), texts: { "copy-image-path": path } };
 }
 
 // The index of the hunk that row `i` belongs to (its title counts), or -1 before the first title.

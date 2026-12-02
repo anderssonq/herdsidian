@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+### New
+- **Images in Notes.** Read mode shows `![[image.png]]`, `![[image.png|300]]` and `![alt](path.png)` from your vault (PNG, JPEG, GIF and WebP animated, SVG). Click opens it in the system viewer; right-click copies its path or reveals it in Finder.
+- **Safe by design.** Images are read only from inside the vault and copied to a small cache (up to 10 MB each); remote images show as a link and are never downloaded.
+
 ## 1.5.0
 
 ### New

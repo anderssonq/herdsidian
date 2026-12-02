@@ -50,6 +50,7 @@ export class TextMenus {
   start({ op, target }, cx) {
     const view = this.view;
     if (op === "send") return this.send(cx);
+    if (op === "reveal-image") return view.images.reveal(target);
     if (op === "edit") { if (view.note && view.note === target?.note) view.setMode("edit"); return; }
     if (op === "open-files") { if (target?.root && target.path) view.tabBody("changes").open(target.root, target.path, cx); return; }
     const editor = this.editorOf(target);

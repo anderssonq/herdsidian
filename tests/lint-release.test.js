@@ -116,8 +116,17 @@ test("AC23 a heading with a date suffix passes lint", () => {
   });
 });
 
-test("AC23 the real CHANGELOG.md has an entry for each of the six versions", () => {
-  assert.deepEqual(headings(real(ROOT)).map((h) => h.slice(3).split(" ")[0]), ["1.5.0", "1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0"]);
+test("AC23 the real CHANGELOG.md has an entry for each of the seven versions", () => {
+  assert.deepEqual(headings(real(ROOT)).map((h) => h.slice(3).split(" ")[0]), ["1.6.0", "1.5.0", "1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0"]);
+});
+
+test("AC23 the real 1.6.0 section has two items under New", () => {
+  const text = real(ROOT);
+  const section = text.split(/^## /m).find((s) => s.startsWith("1.6.0"));
+  assert.ok(section, "no 1.6.0 section");
+  const news = section.split(/^### /m).find((s) => s.startsWith("New"));
+  assert.ok(news, "no ### New under 1.6.0");
+  assert.equal(news.split("\n").filter((l) => l.startsWith("- ")).length, 2);
 });
 
 test("AC23 the real 1.5.0 section has two items under New", () => {
