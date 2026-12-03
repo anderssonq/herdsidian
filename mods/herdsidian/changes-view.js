@@ -72,6 +72,11 @@ export class ChangesWatch {
     if (JSON.stringify(location()) !== this.key) this.refresh(cx);
   }
 
+  // The data is of the folder focused now. After a focus move it is of the old one until the new read is applied.
+  settled() {
+    return this.dataKey === JSON.stringify(location());
+  }
+
   refresh(cx) {
     const where = location(), key = JSON.stringify(where);
     this.key = key;
@@ -246,11 +251,6 @@ export class ChangesTab {
     return Boolean(d) && d.root === target.root && d.on === (target.on ?? null);
   }
 
-  // The list is of the folder focused now. After a focus move it is of the old one until the new read is applied.
-  settled() {
-    return this.host.changes().dataKey === JSON.stringify(location());
-  }
-
   // One action on one row, from its icon, its menu or the diff header. It uses only the row handed in, never the open
   // diff. No await between press() and run() or open(): the lock is checked and taken in this turn.
   act(action, row, cx) {
@@ -258,8 +258,10 @@ export class ChangesTab {
     // A row kept from a repo that is not shown any more.
     if (!this.here(row)) { this.host.changes().refresh(cx); return cx.notify(); }
     const before = this.gate.result;
-    const answer = this.gate.press(action, row, { root: row.root, on: row.on, head: d.head, op: d.op, latest: () => latestXy(d, row),
-      note: this.host.note?.() ?? null });
+    // A kept list is older than git's failure: the file can be in conflict now, and `git add` would mark it resolved. So no
+    // XY is the latest then, and Stage and Unstage are refused. Discard reads the file itself.
+    const latest = () => (d === this.host.changes().data ? latestXy(d, row) : null);
+    const answer = this.gate.press(action, row, { root: row.root, on: row.on, head: d.head, op: d.op, latest, note: this.host.note?.() ?? null });
     if (answer === "run") this.finish(this.gate.run(), cx);
     else if (answer === "read") this.finish(this.gate.open(), cx);
     // Refused with a text: the list is behind git (AC27). A press while another action runs changes nothing.
@@ -311,7 +313,7 @@ export class ChangesTab {
         // The press read opened a card: the keyboard moves to the tab, so escape closes it.
         if (outcome === "card") { if (this.visible()) this.host.changes().handles?.focus?.focus(); return; }
         // Focus already moved: the next read can drop the panel before anyone sees it, so the notice tells it.
-        if (!this.visible() || !this.settled() || !this.here(outcome)) {
+        if (!this.visible() || !this.host.changes().settled() || !this.here(outcome)) {
           notify({ title: `${folderOf(outcome.root)}: ${outcome.title}`, ...(outcome.lines[0] ? { body: outcome.lines[0] } : {}),
             level: outcome.kind === "done" ? "success" : outcome.kind === "not-run" ? "warning" : "error" });
           // Another folder of the same repo keeps the panel: it has git's full text and Copy.

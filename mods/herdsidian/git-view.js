@@ -225,9 +225,11 @@ export class GitTab {
     cx.notify();
   }
 
-  // An outcome of the repo shown: same root and same machine.
+  // An outcome of the repo shown: same root and same machine. `repo` follows the watch only in sync(), so a repo the watch
+  // already left does not count: the next sync drops its panel.
   here(outcome) {
-    return Boolean(this.repo) && outcome.root === this.repo.root && (outcome.on ?? null) === (this.repo.on ?? null);
+    return Boolean(this.repo) && this.keyOf(this.host.changes()).key === this.key
+      && outcome.root === this.repo.root && (outcome.on ?? null) === (this.repo.on ?? null);
   }
 
   // A redraw through every live action task. A failed redraw is ignored: it must never turn a started write into a failure.
@@ -248,7 +250,8 @@ export class GitTab {
         if (!outcome) return;
         const here = this.here(outcome);
         const shown = !this.away && shownNow();
-        if (!here || !shown) {
+        // Focus already moved: the next read can drop the panel before anyone sees it, so the notice tells it.
+        if (!here || !shown || !this.host.changes().settled()) {
           notify({ title: `${folderOf(outcome.root)}: ${outcome.title}`, ...(outcome.lines[0] ? { body: outcome.lines[0] } : {}),
             level: outcome.kind === "done" ? "success" : outcome.kind === "stale" ? "warning" : "error" });
         }

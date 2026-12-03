@@ -108,3 +108,4 @@ a7d3bf7759e968b224861c0464c2383db268465ee1daca6d3f395b1cc2f77108  tests/changes-
 426e715aae57b0250d7365ec0d9f58a5bfdf1481830b281639bc9c3fbd3278ce  tests/changes-ide-actions.test.js
 6c9c53c536e89f9ffc38dea2d9d14d337cdeef299e9b08958dd3e0bb69d4e817  tests/changes-ide-switch.test.js
 91223d110c366cfeaa7f036f4375a77616e491abd8e935f2a5ee1803fb84a9f1  tests/support/changes-ide-kit.js
+901bfe2279df0c30e40ed01009923a9239d9f29c4cc20741e5025bacd3e343c5  tests/git-outcome-stage.test.js

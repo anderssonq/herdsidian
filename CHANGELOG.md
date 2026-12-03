@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1
+
+### Fixed
+- The result of a Git action is no longer lost when you move to another repo just before it ends.
+- Stage and Unstage do not run while the last read of the repo failed, so a file that got a conflict meanwhile is not marked as resolved.
+
 ## 1.8.0
 
 ### New
