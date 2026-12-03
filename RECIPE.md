@@ -172,10 +172,14 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      `files-view.js` and `files-tree.js` (a mod cannot host another mod's view). The folder
      path is a 30 px `muted` line under the tabs.
    - **Changes tab**: our own list from `git status --porcelain=v1 -z` and `git diff
-     --numstat` for the focused pane's repo: path, +N in `ansi2`, −N in `ansi1`, rows
+     --numstat` for the repo shown (the focused pane's, or the picked worktree): path, +N in `ansi2`, −N in `ansi1`, rows
      28 px. A click opens the file's diff in the tab (split from 520 px, unified below), with file
      tabs. It has no prompt card and reads no session file.
-   - **Git tab**: the focused pane's repo. Branch header, the history (300 commits per page,
+   - **Worktree bar** (`worktrees-view.js`): 28 px between the tabs and the body, once in a split,
+     only with two or more worktrees and Files, Changes or Git shown. Branch icon, branch, folder or
+     "following the pane", "N changed" with a 6 px dot, chevron. Picked: `selectTokens` fill and text,
+     and a button that follows the pane again. The list opens inline, 6 rows of 28 px, then it scrolls.
+   - **Git tab**: the repo shown (the focused pane's, or the picked worktree). Branch header, the history (300 commits per page,
      **Load more**), a commit's detail and diff, and the buttons Fetch, Pull, Push, Branch,
      Stash and Pop. Every write but Fetch asks in a confirm inside the panel and re-checks
      the repo before it runs. Pull is fast-forward only; Push never forces. A remote repo on
@@ -775,7 +779,7 @@ Look (layout root):
   (`head -c 4096`), and that folder shows no value. No new network host, no credential read, no
   `kiro-cli` or `grok` run. `agent-context.js` is pure; the parsers shared with Usage live in
   `lib/agent-files.js` (copied into `herdsidian-status` and `guide-agents`, lint checks the copies).
-- Disclosure: `herdsidian` runs `git` for the Git tab, in the focused pane's repo. Reads run
+- Disclosure: `herdsidian` runs `git` for the Git tab, in the repo shown (the focused pane's, or the picked worktree). Reads run
   only while that tab is shown. Reads: status, branches, remotes, the top stash, the history (300
   commits per page) and one commit's files and patch. Writes: Fetch, Pull and Push reach the
   person's remotes with their own credentials (their SSH keys or credential helper); Herdsidian

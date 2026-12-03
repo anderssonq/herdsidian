@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.9.0
+
+### New
+- **Choose the worktree.** When a repo has several git worktrees, a bar under the tabs lets Files, Changes and Git show any of them. Your terminal stays where it is, and one click goes back to following the focused pane.
+- **See work in other worktrees.** A dot marks a worktree that changed since you last looked at it, also when the agent runs in a pane of another folder. The Changes tab shows the dot too.
+
+### Fixed
+- In a linked worktree, Changes and Git now notice a commit or a `git add` made in a terminal, and a merge or rebase in progress.
+
 ## 1.8.1
 
 ### Fixed

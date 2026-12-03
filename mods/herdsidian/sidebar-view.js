@@ -8,6 +8,7 @@ import { SIDEBAR_WIDTH } from "./sidebar.js";
 import { PILL_MOTION, BODY_MOTION } from "./sidebar-motion.js";
 import { dropSide } from "./sidebar-drag.js";
 import { iconButton } from "./icon-button.js";
+import { activityDot } from "./worktrees-view.js";
 
 const PAD = 3, GAP = 2, SEG_H = 26;
 const HEADER_CHROME = 56; // header: 12 + 8 padding, 8 gap, 28 px button
@@ -46,9 +47,9 @@ const dropBar = (t, side) => {
 };
 
 // The segmented control. `t` theme, `k` tokens, `tab` the selected one, `count` the Changes badge, `tips` the tooltips,
-// `onSelect(tab, cx)` a click, `order` the enabled order (hidden tabs left out), `pillTab` where the pill sits, `width` the control's px (or null),
+// `activity` whether another worktree changed, `onSelect(tab, cx)` a click, `order` the enabled order (hidden tabs left out), `pillTab` where the pill sits, `width` the control's px (or null),
 // `slide` whether the pill moves with a transition, `drag` the drag state, `on` the pointer handlers (a missing one is not attached).
-export const tabControl = (t, k, { tab, count, tips = TAB_LABELS, onSelect, order = SIDEBAR_TABS, pillTab = tab, width = null, slide = false, drag = null, on = {} }) => {
+export const tabControl = (t, k, { tab, count, activity = false, tips = TAB_LABELS, onSelect, order = SIDEBAR_TABS, pillTab = tab, width = null, slide = false, drag = null, on = {} }) => {
   const at = Math.max(0, order.indexOf(pillTab));
   const dragging = drag && drag.over !== drag.from;
   return div().id("sidebar-tabs").relative().flex_1().min_w(0).flex().flex_row().gap(GAP).p(PAD).rounded(RADIUS.card).bg(k.pill)
@@ -72,6 +73,7 @@ export const tabControl = (t, k, { tab, count, tips = TAB_LABELS, onSelect, orde
         .when(id === "changes" && count > 0, (el) => el.child(
           div().id("sidebar-changes-badge").h(16).min_w(16).px(4).flex_none().flex().items_center().justify_center().rounded(RADIUS.control)
             .bg(k.accentSoft).text_size(10.5).text_color(t.foreground).child(String(count))))
+        .when(id === "changes" && activity, (el) => el.child(activityDot("sidebar-changes-activity", t)))
         .when(Boolean(side), (el) => el.child(dropBar(t, side)));
     }));
 };

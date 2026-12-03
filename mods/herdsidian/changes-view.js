@@ -1,4 +1,4 @@
-// The Changes tab of the right sidebar (V2): the files `git status` lists for the focused pane's repo, with their
+// The Changes tab of the right sidebar (V2): the files `git status` lists for the repo shown (placeOf), with their
 // +N / −N counts, a per-file diff inside the tab, and Stage, Unstage and Discard of one file behind ChangesGate (the one
 // place a Changes write runs, ADR-0018). Plan: .spec/herdsidian-changes-actions-plan.md.
 // In full width, from 760 px, the list and the diff show side by side (ADR-0019). Plan: .spec/herdsidian-changes-ide-plan.md.
@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { exec, readTextFile, watchFolder, shared, setShared, notify, layout } from "herdr";
 import { RADIUS, tokens, diffTokens, changeTokens, selectTokens } from "./tokens.js";
-import { location } from "./files-view.js";
+import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, shownTabs, fullState } from "./sidebar.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
 import { DiffPane } from "./diff-pane.js";
@@ -39,13 +39,13 @@ const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_ST
 const fullNow = () => fullState(layout(), shared(SIDEBAR_FULL_STORE)).on;
 
 // The operation in progress at list time, with no git command. A failed read counts as no file: the gate asks git again.
-async function readOp(root, on) {
+async function readOp(gitDir, on) {
   const present = await Promise.all(OP_FILES.map(([file]) =>
-    readTextFile(`${root}/.git/${file}`, { on }).then((text) => (text === null ? null : file), () => null)));
+    readTextFile(`${gitDir}/${file}`, { on }).then((text) => (text === null ? null : file), () => null)));
   return opOf(present.filter(Boolean));
 }
 
-// What git says about the focused pane's repo: { state, root, branch, files, count, error, total, head, on, xy, op }.
+// What git says about the repo shown: { state, root, branch, files, count, error, total, head, on, xy, op }.
 // xy: one XY pair per listed entry, so xy[i] belongs to files[i]. op: "merge", "rebase"…, null, or
 // undefined when that read did not ask (needOp asks then).
 // state: "loading", "ready", "nofolder", "norepo", "unknown" or "error". `rev` counts the reads applied; `onApply` is the tab's hook.
@@ -53,6 +53,7 @@ export class ChangesWatch {
   constructor(host) {
     this.host = host;
     this.data = EMPTY; this.key = null; this.busy = false; this.again = false; this.watched = null; this.generation = 0;
+    this.watchedGit = null; // the git dir of a linked worktree, watched with its root
     this.attempt = null; this.readyRoot = null; this.rev = 0; this.onApply = null;
     this.dataKey = null; // the location the data was read for; `key` is the one last asked for
     this.asking = null; // the data needOp reads the operation for
@@ -67,18 +68,33 @@ export class ChangesWatch {
     host.cx.timer.every(2000, (cx) => this.check(cx));
   }
 
-  // Cheap: another repo is read as soon as the focused folder differs from the one last read.
+  // Cheap: another repo is read as soon as the folder shown differs from the one last read, and a linked worktree again
+  // once its git dir is known (a commit writes only there).
   check(cx) {
-    if (JSON.stringify(location()) !== this.key) this.refresh(cx);
+    if (JSON.stringify(placeOf(this.host)) !== this.key || (this.watched && this.linkedDir(this.watched) !== this.watchedGit)) this.refresh(cx);
   }
 
-  // The data is of the folder focused now. After a focus move it is of the old one until the new read is applied.
+  // The data is of the folder shown now. After a focus move it is of the old one until the new read is applied.
   settled() {
-    return this.dataKey === JSON.stringify(location());
+    return this.dataKey === JSON.stringify(placeOf(this.host));
+  }
+
+  // A worktree was picked: the old list goes in the same turn, so no button of it can act.
+  moved(cx) {
+    this.data = EMPTY; this.dataKey = null; this.readyRoot = null;
+    this.refresh(cx);
+  }
+
+  linkedDir(root, on = null) {
+    return this.host.worktrees?.gitDir(root, on) ?? null;
+  }
+
+  opAt(root, on) {
+    return readOp(this.linkedDir(root, on) ?? `${root}/.git`, on);
   }
 
   refresh(cx) {
-    const where = location(), key = JSON.stringify(where);
+    const where = placeOf(this.host), key = JSON.stringify(where), pin = this.host.worktrees?.pinned() ?? null;
     this.key = key;
     if (this.busy) { this.again = true; return; }
     this.busy = true;
@@ -86,11 +102,18 @@ export class ChangesWatch {
     const withOp = this.onApply !== null && shownNow();
     cx.spawn(async (cx) => {
       let next;
-      try { next = await this.read(where, withOp); }
+      try { next = await this.read(where, withOp, pin); }
       catch (e) { next = { ...EMPTY, state: "error", error: String(e) }; }
       this.busy = false;
+      // The picked worktree did not answer as itself: the list read ends the pick when it is gone.
+      // With no pick, another root than the bar names: the list is old.
+      const named = this.host.worktrees?.shown() ?? null;
+      if (pin ? next.state !== "ready" : next.state === "ready" && named !== null && named !== next.root) this.host.worktrees.refresh(cx);
       // Focus moved to another folder while git ran: that answer is stale, and the rerun below reads the new one.
-      if (this.key === key) { this.dir = where.cwd ?? null; this.dataKey = key; this.apply(next, where.on, cx); }
+      // So is one that began with another pick: the same folder can be followed first and picked then.
+      if (this.key === key && (this.host.worktrees?.pinned() ?? null) === pin) { this.dir = where.cwd ?? null; this.dataKey = key; this.apply(next, where.on, cx); }
+      // The folder is the same, so nothing else asks for the read of the new pick.
+      else if (this.key === key) this.again = true;
       if (this.again) { this.again = false; this.refresh(cx); }
     });
   }
@@ -101,7 +124,7 @@ export class ChangesWatch {
     if (d.state !== "ready" || d.op !== undefined || this.asking === d) return;
     this.asking = d;
     cx.spawn(async (cx) => {
-      const op = await readOp(d.root, d.on);
+      const op = await this.opAt(d.root, d.on);
       // A newer list read came first. With the same files it made no redraw, so ask for it here; a known operation ends it.
       if (this.data !== d) return this.needOp(cx);
       this.data = { ...d, op };
@@ -109,18 +132,20 @@ export class ChangesWatch {
     });
   }
 
-  async read({ cwd, on }, withOp) {
+  async read({ cwd, on }, withOp, pin) {
     this.attempt = null; // the repo being read, so an error can be told from one in the repo of the last good read
     if (!cwd) return { ...EMPTY, state: "nofolder" };
     const top = await exec("git", topArgs(cwd), { on }).catch(() => null);
     const found = classifyTop(top);
     if (found.kind !== "repo") return { ...EMPTY, state: found.kind };
+    // The picked worktree was removed and git answers for the repo around its folder: show nothing of that one.
+    if (pin && found.root !== pin) return { ...EMPTY, state: "unknown" };
     const root = this.attempt = found.root;
     const status = await exec("git", statusArgs(root), { on });
     if (status.code !== 0) throw new Error(status.stderr.trim() || "Cannot read the git status");
     const { branch, entries } = parseStatus(status.stdout);
     const head = branch?.head !== false;
-    const [diff, op] = await Promise.all([exec("git", diffArgs(root, head), { on }).catch(() => null), withOp ? readOp(root, on) : undefined]);
+    const [diff, op] = await Promise.all([exec("git", diffArgs(root, head), { on }).catch(() => null), withOp ? this.opAt(root, on) : undefined]);
     const stats = diff?.code === 0 ? parseNumstat(diff.stdout) : new Map();
     return { state: "ready", root, branch: branch?.name ?? "detached HEAD", files: mergeRows(entries, stats), count: entries.length, error: null,
       total: sumStats(stats), head, on: on ?? null, xy: xyList(status.stdout), op };
@@ -139,15 +164,21 @@ export class ChangesWatch {
     this.onApply?.(cx);
   }
 
-  // One folder watch for the repo shown. A remote repo has none: the timer reads it.
+  // One folder watch for the repo shown, and one for its git dir in a linked worktree (its index and HEAD are not under
+  // the root). A remote repo has none: the timer reads it.
   follow(root, on, cx) {
     if (!root || on) { this.watched = null; this.generation++; return; }
-    if (this.watched === root) return;
-    this.watched = root;
+    const gitDir = this.linkedDir(root);
+    if (this.watched === root && this.watchedGit === gitDir) return;
+    this.watched = root; this.watchedGit = gitDir;
     const generation = ++this.generation;
+    for (const folder of gitDir ? [root, gitDir] : [root]) this.watchOne(folder, root, generation, cx);
+  }
+
+  watchOne(folder, root, generation, cx) {
     cx.spawn(async (cx) => {
       let pending = null; // a watchFolder() call already started, so no batch is lost while we wait
-      const next = () => (pending ??= watchFolder(root));
+      const next = () => (pending ??= watchFolder(folder));
       try {
         while (this.generation === generation) {
           const changed = await next();
@@ -172,7 +203,7 @@ export class ChangesWatch {
           }
           this.refresh(cx);
         }
-      } catch { if (this.generation === generation) this.watched = null; }
+      } catch { if (this.generation === generation) { this.watched = null; this.generation++; } }
     });
   }
 }
@@ -211,7 +242,7 @@ export class ChangesTab {
     // Each command of the gate wakes the view first: a confirmed step starts after the re-check, outside any handler.
     // host.lock is shared with the Git tab (ADR-0018); a host without one gives the gate its own.
     this.tasks = new Set();
-    this.gate = new ChangesGate({ exec: (cmd, args, opts) => { this.wake(); return exec(cmd, args, opts); }, readTextFile,
+    this.gate = new ChangesGate({ exec: (cmd, args, opts) => { this.wake(); return gateExec(this.host, cmd, args, opts); }, readTextFile,
       trash: (abs) => { this.wake(); return trashItem(abs); } }, host.lock);
     // hovered: the path under the pointer. menuFor: the row the last right-click opened a menu for ({ rev, row }).
     // repoKey: the repo of the card and the result. away: not shown since the last left().
@@ -228,6 +259,12 @@ export class ChangesTab {
     this.away = true; this.hovered = null; this.menuFor = null;
   }
 
+  // A worktree was picked: an open card, a press read and a menu's row go in the same turn.
+  moved() {
+    this.gate.cancel();
+    this.hovered = null; this.menuFor = null;
+  }
+
   visible() {
     return !this.away && shownNow();
   }
@@ -241,7 +278,7 @@ export class ChangesTab {
   latest() {
     const watch = this.host.changes(), d = watch.data;
     if (d.state === "ready") return d;
-    const kept = d.state === "error" && this.list?.root === watch.readyRoot && this.list.on === (location().on ?? null);
+    const kept = d.state === "error" && this.list?.root === watch.readyRoot && this.list.on === (placeOf(this.host).on ?? null);
     return kept ? this.list : null;
   }
 
@@ -251,12 +288,22 @@ export class ChangesTab {
     return Boolean(d) && d.root === target.root && d.on === (target.on ?? null);
   }
 
+  // The focus or the pick moved and this row is of the folder shown before. With a pick the row must be of it; else the list
+  // must be the one read for the folder shown now: where that folder belongs is only a guess until git answered.
+  old(row) {
+    const { worktrees } = this.host;
+    if (!worktrees) return false;
+    const pin = worktrees.pinned();
+    // The same path can be picked on two machines.
+    return pin ? pin !== row.root || (worktrees.location().on ?? null) !== (row.on ?? null) : !this.host.changes().settled();
+  }
+
   // One action on one row, from its icon, its menu or the diff header. It uses only the row handed in, never the open
   // diff. No await between press() and run() or open(): the lock is checked and taken in this turn.
   act(action, row, cx) {
     const d = this.latest();
-    // A row kept from a repo that is not shown any more.
-    if (!this.here(row)) { this.host.changes().refresh(cx); return cx.notify(); }
+    // A row kept from a repo that is not shown any more, or drawn before the read of the folder shown now.
+    if (!this.here(row) || this.old(row)) { this.host.changes().refresh(cx); return cx.notify(); }
     const before = this.gate.result;
     // A kept list is older than git's failure: the file can be in conflict now, and `git add` would mark it resolved. So no
     // XY is the latest then, and Stage and Unstage are refused. Discard reads the file itself.
@@ -269,14 +316,14 @@ export class ChangesTab {
     cx.notify();
   }
 
-  // The card's confirm button: the gate re-checks the folder focused now and the note open now, then runs.
+  // The card's confirm button: the gate re-checks the folder shown now and the note open now, then runs.
   confirm(cx) {
     if (!this.gate.card) return;
     // Changes hidden while the card was open: close it, run nothing.
     if (!this.visible()) { this.gate.drop(); return cx.notify(); }
     // The layout changed and nothing was drawn since: the card belongs to the old one, so it closes and nothing runs (AC21).
     if (this.modeNow() !== this.mode) { this.gate.cancel(); return cx.notify(); }
-    this.finish(this.gate.confirm(location(), this.host.note?.() ?? null), cx);
+    this.finish(this.gate.confirm(placeOf(this.host), this.host.note?.() ?? null), cx);
     cx.notify();
   }
 
@@ -312,8 +359,9 @@ export class ChangesTab {
         if (!outcome) return;
         // The press read opened a card: the keyboard moves to the tab, so escape closes it.
         if (outcome === "card") { if (this.visible()) this.host.changes().handles?.focus?.focus(); return; }
-        // Focus already moved: the next read can drop the panel before anyone sees it, so the notice tells it.
-        if (!this.visible() || !this.host.changes().settled() || !this.here(outcome)) {
+        // Focus already moved, or the folder is gone: the next read can drop the panel before anyone sees it, so the notice
+        // tells it.
+        if (outcome.lines.includes(GONE_ROOT) || !this.visible() || !this.host.changes().settled() || !this.here(outcome)) {
           notify({ title: `${folderOf(outcome.root)}: ${outcome.title}`, ...(outcome.lines[0] ? { body: outcome.lines[0] } : {}),
             level: outcome.kind === "done" ? "success" : outcome.kind === "not-run" ? "warning" : "error" });
           // Another folder of the same repo keeps the panel: it has git's full text and Copy.

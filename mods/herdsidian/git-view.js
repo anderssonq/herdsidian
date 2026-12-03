@@ -8,7 +8,7 @@ import { v_flex, InputState, ScrollHandle, VirtualListScrollHandle } from "gpui-
 import { exec, readTextFile, shared, notify } from "herdr";
 import { diffTokens, gitTokens, tokens } from "./tokens.js";
 import { emptyFor } from "./empty-state-view.js";
-import { location } from "./files-view.js";
+import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { DiffPane } from "./diff-pane.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
@@ -42,7 +42,7 @@ export class GitTab {
     // The gate's exec wakes the view first: the write starts after the re-check, outside any handler, and the buttons must show it.
     this.tasks = new Set();
     // host.lock is shared with the Changes tab (ADR-0018); a host without one gives the gate its own.
-    this.gate = new ActionGate({ exec: (cmd, args, opts) => { this.wake(); return exec(cmd, args, opts); }, readTextFile }, host.lock);
+    this.gate = new ActionGate({ exec: (cmd, args, opts) => { this.wake(); return gateExec(this.host, cmd, args, opts); }, readTextFile }, host.lock);
     this.filter = InputState.new({ placeholder: "Filter commits, branches, authors…" });
     this.filter.on("change", (_e, cx) => { this.query = this.filter.value(); cx.notify(); });
     this.branchName = InputState.new({ placeholder: "Branch name" });
@@ -77,6 +77,14 @@ export class GitTab {
     this.endDrag();
   }
 
+  // A worktree was picked: the card and the old repo go in the same turn, so a button kept from before runs nothing.
+  moved() {
+    this.gate.drop();
+    this.key = null; this.repo = null;
+    this.gen++; this.loading = false; this.again = false;
+    this.reset();
+  }
+
   // A drag ends on the release, on a move with the button up (released outside the window), on another repo, or
   // when the splitter is not drawn. The height reached is kept and stored.
   endDrag() {
@@ -88,7 +96,9 @@ export class GitTab {
 
   // The repo the watch reads now. An error in the repo of the last good read (a lock race) keeps the repo, as Changes does.
   keyOf(watch) {
-    const d = watch.data;
+    const d = watch.data, pin = this.host.worktrees?.pinned() ?? null;
+    // Read before the pick, or git answers for the repo around a removed worktree (R20).
+    if (pin && pin !== (d.state === "error" ? this.repo?.root : d.root)) return { key: JSON.stringify(["picked", pin]), repo: null };
     if (d.state === "error" && this.repo && watch.readyRoot === this.repo.root) return { key: this.key, repo: this.repo };
     if (d.state !== "ready") return { key: JSON.stringify([d.state]), repo: null };
     return { key: JSON.stringify([d.root, d.on ?? null]), repo: { root: d.root, on: d.on ?? null } };
@@ -127,8 +137,14 @@ export class GitTab {
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const snap = await readSnapshot({ exec, readTextFile }, { cwd: root, on });
+        let snap = await readSnapshot({ exec, readTextFile }, { cwd: root, on });
         if (!this.current(gen, key)) return;
+        // The folder lost its .git and git answers for the repo around it: none of that one is shown or written (R16).
+        if (!snap.error && snap.root !== root) {
+          snap = { error: GONE_ROOT };
+          // Once: Changes finds out where the folder belongs, and its answer comes back here.
+          if (this.snap?.error !== GONE_ROOT) this.host.changes().refresh(cx);
+        }
         this.snap = snap; this.byCommit = refsByCommit(snap.error ? [] : shownRefs(snap));
         if (snap.error) return;
         const refs = refsKey(snap);
@@ -215,13 +231,13 @@ export class GitTab {
     return card?.action === "branch" ? this.branchName : card?.action === "stash" ? this.stashMessage : null;
   }
 
-  // The card's confirm button and its input's submit: the gate re-checks the folder focused now, then runs.
+  // The card's confirm button and its input's submit: the gate re-checks the folder shown now, then runs.
   confirm(cx) {
     const card = this.gate.card;
     if (!card) return;
     // Git hidden while the card was open: close it, run no git command.
     if (!shownNow()) { this.gate.drop(); cx.notify(); return; }
-    this.finish(this.gate.confirm(location(), this.inputOf(card)?.value() ?? ""), cx);
+    this.finish(this.gate.confirm(placeOf(this.host), this.inputOf(card)?.value() ?? ""), cx);
     cx.notify();
   }
 
@@ -251,7 +267,7 @@ export class GitTab {
         const here = this.here(outcome);
         const shown = !this.away && shownNow();
         // Focus already moved: the next read can drop the panel before anyone sees it, so the notice tells it.
-        if (!here || !shown || !this.host.changes().settled()) {
+        if (outcome.lines.includes(GONE_ROOT) || !here || !shown || !this.host.changes().settled()) {
           notify({ title: `${folderOf(outcome.root)}: ${outcome.title}`, ...(outcome.lines[0] ? { body: outcome.lines[0] } : {}),
             level: outcome.kind === "done" ? "success" : outcome.kind === "stale" ? "warning" : "error" });
         }
