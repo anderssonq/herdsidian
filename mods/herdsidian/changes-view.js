@@ -1,15 +1,16 @@
 // The Changes tab of the right sidebar (V2): the files `git status` lists for the focused pane's repo, with their
 // +N / −N counts, a per-file diff inside the tab, and Stage, Unstage and Discard of one file behind ChangesGate (the one
 // place a Changes write runs, ADR-0018). Plan: .spec/herdsidian-changes-actions-plan.md.
+// In full width, from 760 px, the list and the diff show side by side (ADR-0019). Plan: .spec/herdsidian-changes-ide-plan.md.
 // main.js makes the ChangesWatch once in init (its count feeds the tab badge) and the ChangesTab on the first render.
 // `host`: { cx, selectTab, files, vault, changes, textMenu, lock, note } from main.js. host.cx is valid only during init: the watch uses it in its
 // constructor and nowhere else; later work uses the context each call or task is given.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { exec, readTextFile, watchFolder, shared, setShared, notify } from "herdr";
-import { RADIUS, tokens, diffTokens, changeTokens } from "./tokens.js";
+import { exec, readTextFile, watchFolder, shared, setShared, notify, layout } from "herdr";
+import { RADIUS, tokens, diffTokens, changeTokens, selectTokens } from "./tokens.js";
 import { location } from "./files-view.js";
-import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
+import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, shownTabs, fullState } from "./sidebar.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
 import { DiffPane } from "./diff-pane.js";
 import { emptyFor, cleanState } from "./empty-state-view.js";
@@ -23,6 +24,8 @@ import { xyList, stageMark, offered, reasonOf, confirmOf, notRunOf } from "./cha
 import { ChangesGate, PRESS_STALE } from "./changes-gate.js";
 import { MARK_W, stageMarkOf, endWidth, rowActions, headerActions } from "./changes-actions-view.js";
 import { gitCard } from "./git-card-view.js";
+import { NARROW_TEXT, diffWidth, modeKey } from "./changes-ide.js";
+import { ideFrame, ideBand, idePlaceholder, selectRow } from "./changes-ide-view.js";
 import { changeMenu } from "./text-menu.js";
 
 // Written when the count changes: { count } for the sidebar Changes tab badge.
@@ -31,6 +34,9 @@ const EMPTY = { state: "loading", root: null, branch: null, files: [], count: 0,
   xy: [], op: null };
 
 const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes");
+
+// Full width, read from the layout at the moment of use, as the header button does: a kept value can be old at a press.
+const fullNow = () => fullState(layout(), shared(SIDEBAR_FULL_STORE)).on;
 
 // The operation in progress at list time, with no git command. A failed read counts as no file: the gate asks git again.
 async function readOp(root, on) {
@@ -51,8 +57,9 @@ export class ChangesWatch {
     this.dataKey = null; // the location the data was read for; `key` is the one last asked for
     this.asking = null; // the data needOp reads the operation for
     this.dir = null; // the folder the last applied read checked (the empty state names it)
-    // The diff's focus and tabs scroll handles: made here because init is the one place both are known to work (P0-a, F1).
-    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new() };
+    // The diff's focus and tabs scroll handles, and the scroll handle of the list in two columns: made here because init is
+    // the one place both kinds are known to work (P0-a, F1).
+    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new(), list: ScrollHandle.new() };
     this.refresh(host.cx);
     // The 10 s timer is the fallback: it reads only when no local folder watch works (a remote repo, or the watch failed).
     host.cx.timer.every(10000, (cx) => { if (!this.watched) this.refresh(cx); });
@@ -205,6 +212,8 @@ export class ChangesTab {
     // repoKey: the repo of the card and the result. away: not shown since the last left().
     // askOp: the tab came back from hidden with a diff open, and that diff view is still open.
     this.hovered = null; this.menuFor = null; this.repoKey = null; this.away = true; this.askOp = false;
+    // width: the tab's, in logical px, null until the first size event. mode: the layout of the last sync (modeKey).
+    this.width = null; this.mode = null;
   }
 
   // main.js, on each render with another tab or the rail shown: an open card, a press read and a menu's row go (AC13); a
@@ -216,6 +225,11 @@ export class ChangesTab {
 
   visible() {
     return !this.away && shownNow();
+  }
+
+  // The layout now: "normal", "full" (one column) or "ide" (two columns).
+  modeNow() {
+    return modeKey(fullNow(), this.width);
   }
 
   // The read the actions work on: the watch's, or the last ready one while git fails in that same repo (a lock race).
@@ -258,6 +272,8 @@ export class ChangesTab {
     if (!this.gate.card) return;
     // Changes hidden while the card was open: close it, run nothing.
     if (!this.visible()) { this.gate.drop(); return cx.notify(); }
+    // The layout changed and nothing was drawn since: the card belongs to the old one, so it closes and nothing runs (AC21).
+    if (this.modeNow() !== this.mode) { this.gate.cancel(); return cx.notify(); }
     this.finish(this.gate.confirm(location(), this.host.note?.() ?? null), cx);
     cx.notify();
   }
@@ -321,8 +337,21 @@ export class ChangesTab {
     if (shownNow()) this.sync(cx);
   }
 
-  // Four cheap compares against the watch; each read it starts runs in a task.
+  // Another layout: the card and a press read in flight go (AC21); a result stays and a running write does not stop.
+  // -> whether two columns just began.
+  syncMode() {
+    const mode = this.modeNow(), last = this.mode;
+    if (mode === last) return false;
+    this.mode = mode;
+    if (last !== null) this.gate.cancel();
+    // The list moves to another parent: its rows are new ones, with no pointer exit for the old.
+    if (mode === "ide" || last === "ide") this.hovered = null;
+    return mode === "ide";
+  }
+
+  // Cheap compares against the layout and the watch; each read it starts runs in a task.
   sync(cx) {
+    const began = this.syncMode();
     const watch = this.host.changes(), d = watch.data;
     if (d.state === "ready") this.list = d;
     // Another repo or machine: the card, a press read in flight and a result of the old one go (AC13).
@@ -345,6 +374,14 @@ export class ChangesTab {
         else this.shown = { ...this.shown, rev: watch.rev, body: { notice: GONE }, rows: null };
       }
     }
+    if (began) this.reveal();
+  }
+
+  // Two columns: the list scrolls to the open file's row (Herdr leaves a visible row in place).
+  reveal() {
+    const path = (this.pending ?? this.shown)?.file.path;
+    const index = this.list?.files.findIndex((f) => f.path === path) ?? -1;
+    if (index >= 0) this.host.changes().handles?.list?.scroll_to_item(index);
   }
 
   // Reads `file` of the last ready list; the diff shown stays until the answer arrives.
@@ -381,7 +418,16 @@ export class ChangesTab {
     const file = this.list?.files.find((f) => f.path === path);
     if (!file || (!this.pending && this.shown?.file.path === path)) return;
     this.load(file, cx);
+    if (this.modeNow() === "ide") this.reveal();
     cx.notify();
+  }
+
+  // A click on a row. In two columns it also gives the diff the keyboard, so [ and ] work with no click in the diff (D6).
+  // The row of a file still loading stays under the pointer there: a second click must not start its read again (AC12).
+  pick(path, cx) {
+    const ide = this.modeNow() === "ide";
+    if (!ide || (this.pending ?? this.shown)?.file.path !== path) this.openFile(path, cx);
+    if (ide) this.host.changes().handles?.focus?.focus();
   }
 
   near() {
@@ -413,9 +459,17 @@ export class ChangesTab {
     cx.notify();
   }
 
-  // The tab's width in logical px: it picks split or unified before and while a diff shows.
+  // The tab's width in logical px. The redraw follows the tab's own width: at a switch of the columns the diff's can stay equal.
   resized({ width }, cx) {
-    if (this.pane.resized(width / zoomOf())) cx.notify();
+    const next = width / zoomOf(), moved = next !== this.width;
+    this.width = next;
+    this.fit();
+    if (moved) cx.notify();
+  }
+
+  // The width the diff has picks split or unified, before and while a diff shows: its column's, or the tab's.
+  fit() {
+    this.pane.resized(this.modeNow() === "ide" ? diffWidth(this.width) : this.width);
   }
 
   // "+N" green, "−N" red; untracked files say "new" and binary ones "bin" (no counts).
@@ -442,18 +496,18 @@ export class ChangesTab {
     return { ctx: { busy: this.gate.lock.busy, op: d.op, on: d.on }, run: (action, row, cx) => this.act(action, row, cx) };
   }
 
-  // A right-click on a row. The row is remembered here; the popup gets its name only.
+  // A right-click on a row. The row is remembered here; the popup gets its name only. No `acts`: no action is enabled.
   openMenu(row, acts, e, cx) {
     const { root, on, path } = row, rev = this.host.changes().rev;
     this.menuFor = { rev, row };
-    const live = offered(row.xy, path).filter((action) => !reasonOf(action, row, acts.ctx));
+    const live = acts ? offered(row.xy, path).filter((action) => !reasonOf(action, row, acts.ctx)) : [];
     this.host.textMenu(e, cx, changeMenu({ root, on, path, rev, live, canOpen: true }));
   }
 
   // The right end of a row: the counts and the bar, and the icons over them while hovered. The slot is at least as wide as
   // the icons in both states, so the path never moves (P3).
   end(t, k, file, { row, max, acts }) {
-    const hovered = this.hovered === file.path;
+    const hovered = Boolean(acts) && this.hovered === file.path;
     return h_flex().id(`changes-end-${file.path}`).relative().flex_none().h_full().min_w(endWidth(row)).items_center().justify_end()
       .child(h_flex().gap(8).items_center().when(hovered, (el) => el.opacity(0))
         .children(this.counts(t, file))
@@ -461,19 +515,22 @@ export class ChangesTab {
       .when(hovered, (el) => el.child(rowActions(t, row, acts)));
   }
 
-  // `m`: { row, max, acts, marks }. row: what an action works on. marks: some row has a stage mark, so each keeps its slot.
+  // `m`: { row, max, acts, marks, selected }. row: what an action works on. acts: null draws no icons. marks: some row has
+  // a stage mark, so each keeps its slot. selected: the open file's path in two columns; its row has no hover fill.
   row(t, k, file, m) {
+    const sk = m.selected === file.path ? selectTokens(t) : null;
     const badge = badgeOf(file.status), { dir, name } = splitPath(file.path);
     return h_flex().id(`change-${file.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(RADIUS.control)
-      .cursor_pointer().hover((s) => s.bg(k.pill)).on_click((_e, cx) => this.openFile(file.path, cx))
+      .cursor_pointer().when(!sk, (el) => el.hover((s) => s.bg(k.pill))).on_click((_e, cx) => this.pick(file.path, cx))
       .on_hover((on, cx) => this.hover(file.path, on, cx))
       .on_mouse_down("right", (e, cx) => this.openMenu(m.row, m.acts, e, cx))
       .when(m.marks, (el) => el.child(stageMarkOf(t, m.row) ?? div().w(MARK_W).flex_none()))
       .child(div().w(10).flex_none().text_size(11).font_semibold().text_color(t[badge.color] ?? t.muted).child(badge.letter))
       .child(h_flex().flex_1().min_w(0).items_center()
         .when(dir !== "", (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(dir)))
-        .child(div().min_w(0).truncate().text_color(t.foreground).child(name)))
-      .child(this.end(t, k, file, m));
+        .child(div().min_w(0).truncate().text_color(sk ? sk.text : t.foreground).child(name)))
+      .child(this.end(t, k, file, m))
+      .when(Boolean(sk), (el) => selectRow(el, sk));
   }
 
   // The exit of the row left can come after the entry of the next one.
@@ -483,11 +540,52 @@ export class ChangesTab {
     cx.notify();
   }
 
-  // The rows of the read `d`. The mark slot is there only when a row drawn has a mark (D13).
-  rows(t, k, d) {
-    const max = maxChange(d.files), acts = this.acts(d), rows = d.files.map((_f, i) => rowAt(d, i));
-    const marks = rows.some((row) => stageMark(row.xy, row.path));
-    return d.files.map((file, i) => this.row(t, k, file, { row: rows[i], max, acts, marks }));
+  // The rows of the read `d`. The mark slot is there only when a row drawn has a mark (D13). `old`: git fails now and these
+  // are the last good rows, so they have no actions and no marks.
+  rows(t, k, d, { old = false, selected = null } = {}) {
+    const max = maxChange(d.files), acts = old ? null : this.acts(d), rows = d.files.map((_f, i) => rowAt(d, i));
+    const marks = !old && rows.some((row) => stageMark(row.xy, row.path));
+    return d.files.map((file, i) => this.row(t, k, file, { row: rows[i], max, acts, marks, selected }));
+  }
+
+  // The summary line of the read `d` and its totals.
+  head(t, d) {
+    const line = d.state === "ready" ? summary(d.count, d.branch) : d.state === "loading" ? "Loading changes…" : d.error;
+    const { add, del } = d.total ?? { add: 0, del: 0 };
+    return h_flex().id("changes-head").h(30).flex_none().pr(14).items_center()
+      .child(div().id("changes-summary").h(30).flex_1().min_w(0).px(14).flex().items_center().text_size(12).text_color(t.muted).truncate().child(line))
+      .when(d.state === "ready" && (add > 0 || del > 0), (el) => el.child(h_flex().id("changes-total").flex_none().gap(6).text_size(12)
+        .when(add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${add}`)))
+        .when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`${MINUS}${del}`)))));
+  }
+
+  // The scrolling list of the read `d`. `m`: what rows() takes, and `scroll`, the handle it follows in two columns.
+  scroller(t, k, d, m = {}) {
+    const more = d.count - d.files.length;
+    return v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().when(Boolean(m.scroll), (el) => el.track_scroll(m.scroll)).px(6).pb(8)
+      .children(this.rows(t, k, d, m))
+      .when(more > 0, (el) => el.child(div().px(8).py(6).text_size(11).text_color(t.muted).child(`${more} more files not shown`)));
+  }
+
+  // Only while a card is open: escape closes it. With a diff open, diff-view has the handle and the keys.
+  keyed(root, focus) {
+    return root.when(Boolean(this.gate.card), (el) => el.when(Boolean(focus), (el) => el.track_focus(focus))
+      .on_key_down((e, cx) => this.cardKey(e, cx)).on_mouse_down("left", () => focus?.focus()));
+  }
+
+  // Two columns: the card in a band on top, then the list beside the open diff or the placeholder.
+  columns(t, k, root, d) {
+    const { focus, list: scroll } = this.host.changes().handles ?? {};
+    const open = this.pending ?? this.shown, card = this.card(t), old = d.state !== "ready";
+    // With a diff open, diff-view has the handle and the keys; a press in the band or the list must not lose escape.
+    const keyed = open ? root.when(Boolean(this.gate.card), (el) => el.on_mouse_down("left", () => focus?.focus())) : this.keyed(root, focus);
+    return keyed
+      .when(Boolean(card), (el) => el.child(ideBand(card)))
+      .child(ideFrame(k, {
+        head: this.head(t, d),
+        list: this.scroller(t, k, old ? this.list : d, { old, scroll, selected: open?.file.path ?? null }),
+        diff: open ? this.diff(t, true) : idePlaceholder(t),
+      }));
   }
 
   // The Discard card and the result panel, or null. Built here only; the list, the clean state and the diff place it.
@@ -514,13 +612,14 @@ export class ChangesTab {
   }
 
   // A read of another file shows its header over "Loading diff…"; a re-read of the same file keeps its rows.
-  diff(t) {
+  // `ide`: the diff column. The list is beside it and the card is in the band, so no Back, no file tabs and no card here.
+  diff(t, ide = false) {
     const loading = this.pending && this.pending.file.path !== this.shown?.file.path;
     const open = loading ? this.pending : this.shown, file = open.file, files = this.list?.files ?? [];
     const { index, prev, next } = neighbors(files, file.path);
     const parts = paneParts(t, this.pane, open, loading);
     const m = { ...parts.m, file, files, index, prev, next, handles: this.host.changes().handles,
-      actions: this.diffActions(open, loading), between: this.card(t) };
+      actions: this.diffActions(open, loading), ...(ide ? { hideBack: true, hideTabs: true, noteText: NARROW_TEXT } : { between: this.card(t) }) };
     return diffView(t, diffTokens(t), m, {
       ...parts.on,
       back: (cx) => { this.close(); cx.notify(); },
@@ -541,6 +640,7 @@ export class ChangesTab {
     const back = this.away;
     this.away = !shownNow();
     this.sync(cx);
+    this.fit();
     // The header has no row to hover. Kept until the diff closes: a list read started while hidden can end at any time after
     // this, with no operation. needOp asks once per list read and does nothing when the operation is known, so no loop.
     this.askOp = Boolean(this.shown || this.pending) && (this.askOp || (back && !this.away));
@@ -548,31 +648,18 @@ export class ChangesTab {
     const d = watch.data, k = tokens(t);
     const root = v_flex().id("tab-changes").flex_1().min_h(0).text_color(t.foreground).text_size(12.5)
       .on_size_change((size, cx) => this.resized(size, cx));
+    // The mode sync() just read: two columns from a list with files, or with a diff open.
+    if (this.mode === "ide" && (this.shown || this.pending || (d.state === "ready" && d.count > 0))) return this.columns(t, k, root, d);
     if (this.shown || this.pending) {
       this.hovered = null; // the rows are gone with no pointer exit
       return root.child(this.diff(t));
     }
     const empty = emptyFor(t, k, d.state, watch.dir);
     if (empty) return root.child(empty);
-    const card = this.card(t), focus = watch.handles?.focus;
-    // Only while a card is open: escape closes it. With a diff open, diff-view has the handle and the keys.
-    const keyed = root.when(Boolean(this.gate.card), (el) => el.when(Boolean(focus), (el) => el.track_focus(focus))
-      .on_key_down((e, cx) => this.cardKey(e, cx)).on_mouse_down("left", () => focus?.focus()));
+    const card = this.card(t), keyed = this.keyed(root, watch.handles?.focus);
     if (d.state === "ready" && d.count === 0) {
       return keyed.when(Boolean(card), (el) => el.child(card)).child(cleanState(t, k, summary(0, d.branch), d.root ?? watch.dir));
     }
-    const line = d.state === "ready" ? summary(d.count, d.branch) : d.state === "loading" ? "Loading changes…" : d.error;
-    const more = d.count - d.files.length;
-    const { add, del } = d.total ?? { add: 0, del: 0 };
-    return keyed
-      .child(h_flex().id("changes-head").h(30).flex_none().pr(14).items_center()
-        .child(div().id("changes-summary").h(30).flex_1().min_w(0).px(14).flex().items_center().text_size(12).text_color(t.muted).truncate().child(line))
-        .when(d.state === "ready" && (add > 0 || del > 0), (el) => el.child(h_flex().id("changes-total").flex_none().gap(6).text_size(12)
-          .when(add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${add}`)))
-          .when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`${MINUS}${del}`))))))
-      .when(Boolean(card), (el) => el.child(card))
-      .child(v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().px(6).pb(8)
-        .children(this.rows(t, k, d))
-        .when(more > 0, (el) => el.child(div().px(8).py(6).text_size(11).text_color(t.muted).child(`${more} more files not shown`))));
+    return keyed.child(this.head(t, d)).when(Boolean(card), (el) => el.child(card)).child(this.scroller(t, k, d));
   }
 }

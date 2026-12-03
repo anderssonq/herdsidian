@@ -8,7 +8,8 @@ export class DiffPane {
     this.pick = "split"; this.width = null; this.code = null;
   }
 
-  // The tab's width in logical px: it picks split or unified before and while a diff shows.
+  // The diff's own width in logical px (the tab's, or its column's in two columns): it picks split or unified before and
+  // while a diff shows.
   resized(width) {
     if (width === this.width) return false;
     this.width = width;
