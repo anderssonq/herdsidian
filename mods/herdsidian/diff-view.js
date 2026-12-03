@@ -174,7 +174,7 @@ export function diffMenuOn(host, parts, open, loading, { root, canOpen }) {
   const file = open.file;
   return (index, side, e, cx) => host.textMenu(e, cx, {
     ...diffMenu({ rows: parts.m.body.rows, hunks: open.body.hunks, index, side, path: file.path, full: root ? `${root}/${file.path}` : null,
-      from: file.from ?? null, status: file.status ?? null, canOpen }),
+      from: file.from ?? null, status: file.status ?? null, canOpen, absolute: Boolean(host.worktrees?.pinned()) }),
     target: { surface: "diff", root, path: file.path },
   });
 }

@@ -111,12 +111,17 @@ herdsidian: ~/code/acme-api
   show as a link. Other file embeds (`![[brief.pdf]]`) open in the system app. A file that
   is missing, outside the vault, over 10 MB or not an image shows a short row instead.
 - **Files and Changes tabs.** Files browses and previews the files of the focused pane's
-  folder. The preview wraps long lines and colors code, web files included. Changes lists
+  folder, or of the worktree you picked. The preview wraps long lines and colors code, web files included. Changes lists
   the changed files of its repo (from `git status` and `git diff --numstat`) with +N / −N,
   and a count badge on the tab; a click opens the file's diff (see Changes diff). Hover a
   file, right-click it or open its diff to Stage it, Unstage it or Discard its changes. A
   file shows a mark when it is staged or partly staged. Discard asks first, and a file git
   does not track goes to the Trash.
+- **Worktree picker.** When the repo has two or more git worktrees, a bar under the tabs names
+  the one shown. Click it to show another one in Files, Changes and Git; the terminal does not
+  move. A dot marks a worktree that changed since you last looked at it (its commit, its list of
+  changed files or their +N / −N), also when no agent runs in it. The sidebar never changes worktree by itself. The pick is kept per repo until
+  Herdr restarts.
 - **Changes diff.** Click a changed file to see its diff in the tab. From 520 px of sidebar
   width the view is split (old and new side by side); below that it is unified. Added lines
   use the theme's green and removed lines its red, with the changed words marked. File tabs
@@ -126,7 +131,7 @@ herdsidian: ~/code/acme-api
   shows the diff on the right. Click a file to change the diff; `[` and `]` move through the
   list.
 - **Git tab.** The fourth right-sidebar tab, opened with `⇧⌘H`. It shows the repo of the
-  focused pane: the branch, the history (300 commits, then **Load more**) and the detail of
+  focused pane, or the worktree you picked: the branch, the history (300 commits, then **Load more**) and the detail of
   a commit. Buttons: **Fetch**, **Pull**, **Push**, **Branch**, **Stash** and **Pop**. Every
   write except Fetch first asks you to confirm in the panel, and checks the repo again before
   it runs. Pull is fast-forward only and Push never forces. Fetch, Pull and Push reach your
@@ -349,7 +354,8 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 - The Notes tab of `herdsidian` reads and writes only inside the vault you choose. It runs `find` and `sh`
   to list notes, `awk` to read their links, `git` to find an agent's repo folder, and
   `open` (macOS) or `xdg-open` (Linux) for web links.
-- **The Changes tab writes to the git index and the work tree** of the focused pane's repo:
+- **The Changes tab writes to the git index and the work tree** of the repo it shows (the focused
+  pane's, or the worktree you picked):
   Stage, Unstage, and Discard after a confirm in the tab (it re-checks the file first). It
   runs `git add`, `git restore` and `git rm --cached` on the row you pick (a rename is two
   paths; Stage on an untracked folder adds its files), never with `--force`, and never
@@ -446,7 +452,15 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   from its first 4 KiB, and that folder then shows no value), and for Grok the hook's files in
   `herdsidian/grok`. It adds no network host and
   reads no credential. Off in Settings, it reads nothing and starts no timer.
-- **Git tab** (`herdsidian`). For the focused pane's repo. Reads run only while the Git tab is
+- **Worktree picker** (`herdsidian`). While the Herdr window is active, every 15 seconds and when
+  the focused folder changes, it runs `git worktree list` in the focused pane's repo. With two or
+  more worktrees it also runs `git rev-parse`, `git status` and `git diff --numstat` in each, 12 at
+  most, and once for each new worktree it asks git for its folder and reads its `.git` file. These
+  only read. Before each write of Changes and Git, `git rev-parse` checks that the folder is still
+  that repo. On a remote machine it needs git 2.36 or newer; with an older one the bar
+  does not show. The pick and the results stay in memory. With a worktree picked, the
+  actions of Changes and Git run in that worktree.
+- **Git tab** (`herdsidian`). For the repo of the focused pane or of the picked worktree. Reads run only while the Git tab is
   shown, with `git` (status, branches, the log of 300 commits at a time, one commit's detail).
   Fetch, Pull and Push run `git` against your remotes with your own credentials (your SSH keys
   or credential helper); Herdsidian stores none and adds no network host. Pull is

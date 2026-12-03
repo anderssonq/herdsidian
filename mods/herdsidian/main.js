@@ -25,6 +25,8 @@ import { FilesTab } from "./files-view.js";
 import { ChangesTab, ChangesWatch } from "./changes-view.js";
 import { GitTab } from "./git-view.js";
 import { WriteLock } from "./git-lock.js";
+import { WorktreesWatch } from "./worktrees-watch.js";
+import { WorktreeBar } from "./worktrees-view.js";
 import { zoomOf } from "./diff-view.js";
 import { keyHint } from "./keys.js";
 import { settings as herdsidianSettings } from "./settings.js"; // herdr has its own settings()
@@ -136,7 +138,12 @@ export default class Notes extends View {
       textMenu: (event, cx, model) => this.textMenus.open(event, cx, model),
       // One write at a time across the Git and Changes tabs (ADR-0018); `note` tells Discard which note is open and dirty.
       lock: new WriteLock(),
-      note: () => ({ path: this.note ? `${this.vault}/${this.note}` : null, dirty: Boolean(this.dirty) }) };
+      note: () => ({ path: this.note ? `${this.vault}/${this.note}` : null, dirty: Boolean(this.dirty) }),
+      // The folder shown changed by a pick: the cards and the rows of the old one go before anything else runs (ADR-0020).
+      picked: (cx) => { this.changesTab?.moved(); this.gitTab.moved(); this.changesWatch.moved(cx); } };
+    // Before the watch and the tabs: they ask it which folder to show.
+    this.worktrees = this.host.worktrees = new WorktreesWatch(this.host);
+    this.worktreeBar = new WorktreeBar(this.worktrees, cx);
     // The tab bar: the last motion step, the drag state, the measured control width and its pointer handlers.
     this.motion = null; this.tabDrag = null; this.tabsPx = null; this.tabOn = this.tabHandlers();
     // The snap (the last { px, viewport } sample, the arm, the px this copy asked for, a move with the left button
@@ -1126,6 +1133,8 @@ export default class Notes extends View {
         },
         onClose: (_e, cx) => { setLayout({ split: null }); cx.notify(); } }))
       : frame(tab);
+    // Once for both sections, and only with a tab that shows a repo.
+    const bar = shown.some((id) => id !== "notes") ? this.worktreeBar.render(cx) : this.worktreeBar.close(cx);
     const hints = herdsidianSettings().keyHints;
     // The snap's hint: armed by a drag and past the limit, so the squashed frame reads as a preview (Decision 8).
     const hint = this.snapArmed && snapState(layout(), snapEnv()).over;
@@ -1137,7 +1146,7 @@ export default class Notes extends View {
         .pr(8).gap(8).items_center()
         // The block's left edge is the window width minus Notes' own width, so the grid lines up with the toolbar's.
         .child(headerDots(k, "herdsidian", blockX()))
-        .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), tips: tabTips(keys(), shared("layout"), hints),
+        .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), activity: this.worktrees.activity() > 0, tips: tabTips(keys(), shared("layout"), hints),
           onSelect: (id, cx) => { this.host.selectTab(id); cx.notify(); },
           // The pill's old slot may be a tab hidden since: then it sits on the drawn tab.
           order, pillTab: order.includes(step.pillTab) ? step.pillTab : tab, width: step.state.width, slide: step.slide, drag: this.tabDrag, on: this.tabOn })
@@ -1147,6 +1156,7 @@ export default class Notes extends View {
         .when(on, (el) => el.child(div().id("notes-header-drag").flex_1().h_full()))
         .when(can, (el) => el.child(this.fullButton(t, k, on, hints)))
         .child(iconButton("notes-collapse", t, "panel-right", "Collapse to rail", () => this.collapse()).on_mouse_down("left", stopPress)))
+      .when(Boolean(bar), (el) => el.child(bar.on_mouse_down("left", stopPress)))
       .child(body.on_mouse_down("left", stopPress))
       .when(hint, (el) => el.child(h_flex().id("notes-snap-hint").absolute().left(0).top(0).bottom(0).gap(8).items_center()
         .child(div().w(2).h_full().bg(t.accent))

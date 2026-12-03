@@ -1,6 +1,6 @@
-// The Files tab of the right sidebar (V1): the tree and bounded read-only preview of the focused pane's folder,
+// The Files tab of the right sidebar (V1): the tree and bounded read-only preview of the folder shown (placeOf),
 // moved from mods/herdsidian-files (a clone of Herdr's `files` mod) into the sidebar. main.js makes it on the
-// init (its 10 s timer needs host.cx, valid only there) and calls render(); `host`: { cx, selectTab, files, vault, changes,
+// init (its 10 s timer needs host.cx, valid only there) and calls render(); `host`: { cx, selectTab, files, vault, changes, worktrees,
 // textMenu(event, cx, model) }.
 // The tab keeps no gpui Context: each call that needs one gets it as an argument.
 import { div, svg } from "gpui-kit";
@@ -10,11 +10,33 @@ import { RADIUS } from "./tokens.js";
 import { iconButton } from "./icon-button.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { PER_FOLDER, TOTAL, locate, parseListing, capEntries, languageOf, parseMarks, relativeTo, ancestors, tildePath } from "./files-tree.js";
+import { dirsArgs, parseDirs } from "./git-log.js";
 import { editorMenu, fenceOf, selectionOf } from "./text-menu.js";
 
-// The focused pane's folder; Changes looks at the same one.
+// The focused pane's folder.
 export const location = () => locate({ space: spaces().find((s) => s.active), focus: focused(), panes: panes() });
-const key = () => JSON.stringify(location());
+// The folder Files, Changes and Git show: the picked worktree, else the focused pane's folder (ADR-0020).
+export const placeOf = (host) => host.worktrees?.location() ?? location();
+
+// Why a write of a gate did not run: its folder is not the repo of the row or card any more.
+export const GONE_ROOT = "This worktree was removed";
+
+// The exec of the write gates. In a folder that lost its .git, git answers for the repo around it and a write would land
+// there, so right before each command git is asked whose folder the root is (R12). The list of worktrees is not trusted
+// for this: it can be old or name another path. A rev-parse is the question itself, and the gates ask it of any folder; it
+// is told by its place, because a file or a branch can have that name.
+export async function gateExec(host, cmd, args, opts) {
+  const at = args.indexOf("-C"), root = at < 0 ? null : args[at + 1], sub = args[at + 2];
+  if (root && host.worktrees && sub !== "rev-parse") {
+    const r = await exec("git", dirsArgs(root), { on: opts?.on });
+    const gone = r.code === 0 ? parseDirs(r.stdout)?.root !== root : /not a git repository|No such file or directory/i.test(r.stderr);
+    // A name check that exits non-zero blames the name; one that did not run does not.
+    if (sub === "check-ref-format" && (gone || r.code !== 0)) throw new Error(gone ? GONE_ROOT : r.stderr);
+    if (gone) return { code: 128, stdout: "", stderr: GONE_ROOT };
+    if (r.code !== 0) return r;
+  }
+  return exec(cmd, args, opts);
+}
 
 async function directory(path, on) {
   const windowsDirectory = async () => {
@@ -73,8 +95,12 @@ export class FilesTab {
     });
   }
 
+  key() {
+    return JSON.stringify(placeOf(this.host));
+  }
+
   current(context) {
-    return this.context === context && key() === context.key;
+    return this.context === context && this.key() === context.key;
   }
 
   async loadFolder(path, context) {
@@ -88,7 +114,7 @@ export class FilesTab {
   }
 
   refresh(cx) {
-    const { cwd, on } = location(), next = key();
+    const { cwd, on } = placeOf(this.host), next = this.key();
     if (next !== this.context?.key) {
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file, full: this.full });
       const saved = this.saved.get(next);
@@ -201,7 +227,7 @@ export class FilesTab {
   }
 
   render(t, cx) {
-    if (this.stale || key() !== this.context?.key) { this.stale = false; this.refresh(cx); }
+    if (this.stale || this.key() !== this.context?.key) { this.stale = false; this.refresh(cx); }
     if (this.request) {
       const abs = this.request;
       this.request = null;
@@ -234,7 +260,8 @@ export class FilesTab {
   menu(event, cx) {
     const code = this.code, path = this.file;
     if (!code || !path) return;
-    const model = editorMenu({ surface: "file", value: code.value(), range: selectionOf(code), path: this.fullPath(), rel: this.full ? null : path, language: fenceOf(path) });
+    const model = editorMenu({ surface: "file", value: code.value(), range: selectionOf(code), path: this.fullPath(), rel: this.full ? null : path, language: fenceOf(path),
+      absolute: Boolean(this.host.worktrees?.pinned()) });
     this.host.textMenu(event, cx, { ...model, target: { surface: "file", root: this.root, file: path, full: this.full } });
   }
 

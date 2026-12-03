@@ -108,9 +108,10 @@ export const fenceOf = (path) => {
 
 // The menu of an Editor: the note in edit mode ("edit") or the Files preview ("file", read-only).
 // `range` is the editor's selection; `path` the full path; `rel` the path below the Files root, or null outside it.
-export function editorMenu({ surface, value, range, path, rel = null, language = null }) {
+// `absolute`: a picked worktree is shown, so an agent in another one would read a relative path:line as its own file.
+export function editorMenu({ surface, value, range, path, rel = null, language = null, absolute = false }) {
   const start = Math.max(0, Math.min(range?.start ?? 0, range?.end ?? 0)), end = Math.min(value.length, Math.max(range?.start ?? 0, range?.end ?? 0));
-  const sel = value.slice(start, end), span = lineSpan(value, { start, end }), ref = rel ?? path;
+  const sel = value.slice(start, end), span = lineSpan(value, { start, end }), ref = absolute ? path : rel ?? path;
   const texts = { "copy-path": path };
   if (sel.trim()) { texts.copy = sel; texts.send = sendBlock(pathRef(ref, span), sel, language); }
   if (surface === "file") { texts["copy-ref"] = pathRef(ref, span); if (rel) texts["copy-rel"] = rel; }
@@ -200,14 +201,14 @@ export function hunkPatch(path, from, hunk, status = null) {
 
 // The diff menu of one row: its rows and what each copy row writes. `canOpen`: the Files tab can show this file.
 // `path` is below the repo root (what the diff names); `full` the absolute path, or null when the root is not known.
-// A deleted line has no line in the file as it is now, so it gets no path:line.
-export function diffMenu({ rows, hunks, index, side, path, full = null, from = null, status = null, canOpen }) {
+// A deleted line has no line in the file as it is now, so it gets no path:line. `absolute`: as in editorMenu.
+export function diffMenu({ rows, hunks, index, side, path, full = null, from = null, status = null, canOpen, absolute = false }) {
   const at = diffLineAt(rows, index, side);
   const line = at ? hunkLine(hunks, at) : null;
   const hunk = hunks[at ? at.hunk : rows[index]?.type === "hunk" ? hunkIndex(rows, index) : -1] ?? null;
   const texts = { "copy-path": full ?? path };
   if (line) texts["copy-line"] = line.text;
-  if (line && line.kind !== "del") texts["copy-ref"] = pathRef(path, { from: line.new, to: line.new });
+  if (line && line.kind !== "del") texts["copy-ref"] = pathRef(absolute ? full ?? path : path, { from: line.new, to: line.new });
   if (hunk) texts["copy-hunk"] = hunkPatch(path, from, hunk, status);
   const on = [...Object.keys(texts), ...(canOpen ? ["open-files"] : [])];
   return { items: textMenuItems("diff", on, canOpen ? [] : ["open-files"]), texts };
