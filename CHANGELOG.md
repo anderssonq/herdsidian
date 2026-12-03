@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+### New
+- **Changes side by side in full width.** In full width the Changes tab keeps the file list on the left and shows the diff on the right.
+
 ## 1.7.0
 
 ### New

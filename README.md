@@ -122,6 +122,9 @@ herdsidian: ~/code/acme-api
   use the theme's green and removed lines its red, with the changed words marked. File tabs
   under the sub-header switch between files. After a click in the diff: `]` next file, `[`
   previous file, `s` switch Split and Unified, `Esc` back to the list.
+- **Changes side by side.** In full width the Changes tab keeps the file list on the left and
+  shows the diff on the right. Click a file to change the diff; `[` and `]` move through the
+  list.
 - **Git tab.** The fourth right-sidebar tab, opened with `⇧⌘H`. It shows the repo of the
   focused pane: the branch, the history (300 commits, then **Load more**) and the detail of
   a commit. Buttons: **Fetch**, **Pull**, **Push**, **Branch**, **Stash** and **Pop**. Every
@@ -266,7 +269,7 @@ Then bind a key in `keys.json`, for example
 | `⇥` | In the palette: preview the selected note |
 | `↑` / `↓` | In the palette: move the selection |
 | `Esc` | Close the palette |
-| `[` / `]` / `s` / `Esc` | In a Changes diff or a Git commit diff, after a click in it: previous / next file, switch Split and Unified, back to the list (Git: back to the history) |
+| `[` / `]` / `s` / `Esc` | In a Changes diff or a Git commit diff, after a click in it (Changes side by side: a click on the file's row is enough): previous / next file, switch Split and Unified, back to the list (Changes in full width: closes the diff; Git: back to the history) |
 | `⌘E` / `⌘S` | In a note: switch Read and Edit / save |
 | `⌘/` | Herdr's list of every shortcut (`app.help`) |
 | `⌃1` … `⌃9` | Go to space 1–9 |

@@ -576,6 +576,9 @@ Look (layout root):
     row states, the command builders, the disabled reasons and the texts) and `changes-gate.js`
     (`ChangesGate`, the one place a Changes write runs). `changes-actions-view.js` draws the
     stage marks and the icon buttons; `changes-view.js` holds the tab and the confirm card.
+  - The Changes tab in two columns (full width), `changes-ide.js` (pure: the rules, from a
+    tab width of 760 px) and `changes-ide-view.js` (the frame, the card's band, the placeholder
+    and the selected-row mark; no state, `changes-view.js` owns it).
   - Tests for the Herdr-side additions are in `tests/io.test.js` (`allNotes`,
       `listNotes`, `noteTime`, `backoffMs`, `afterOutage`, `underVault`, `touches`) and `tests/lint.test.js` (the new rules).
   From `herdr`: `exec` (`sh` to list a folder and to read `XDG_STATE_HOME`,

@@ -38,7 +38,7 @@ const modeButton = (t, m, on, mode, label) =>
 function header(t, k, m, on) {
   const { dir, name } = splitPath(m.file.path);
   return h_flex().id("diff-header").flex_none().pt(2).pr(8).pb(6).pl(8).gap(4).items_center()
-    .child(iconButton("diff-back", t, "chevron-left", m.backTip ?? "Back to the changes", (_e, cx) => on.back(cx)))
+    .when(!m.hideBack, (el) => el.child(iconButton("diff-back", t, "chevron-left", m.backTip ?? "Back to the changes", (_e, cx) => on.back(cx))))
     .child(v_flex().id("diff-path").flex_1().min_w(0)
       .child(div().truncate().font_semibold().child(name))
       .child(div().truncate().text_size(10.5).text_color(t.muted).child(`${dir}${name}`)))
@@ -206,6 +206,8 @@ export function paneParts(t, pane, open, reading) {
 //   back button (default "Back to the changes")
 //   actions (optional): [{ action, icon, tip, reason, run(cx) }] drawn as diff-act-<action> before the arrows; `reason` set = disabled
 //   between (optional): an element drawn under the header (the Changes card)
+//   hideBack / hideTabs (optional): true leaves out the back button / the file tabs (the Changes tab in two columns)
+//   noteText (optional): the text of the narrow note (default "Split needs a sidebar of 520 px or more: shown unified.")
 //   body: { rows, more } (rows from unifiedRows or splitRows; `more` is the real line count when capped) or { notice } or { loading: true }
 //   height: the code area's height in css px, or null · handles: { focus, tabs } made in a spawn task, or undefined
 // `on`, each with the gpui `cx` last: back(cx) · openFiles(cx) · prev(cx) · next(cx) · pick(path, cx) · toggle(mode, cx)
@@ -219,8 +221,8 @@ export function diffView(t, dk, m, on) {
     .on_mouse_down("left", (e, cx) => on.press(e, cx))
     .child(header(t, k, m, on))
     .when(Boolean(m.between), (el) => el.child(m.between))
-    .child(tabs(t, dk, m, on))
-    .when(Boolean(m.note), (el) => el.child(div().id("diff-note").flex_none().px(10).pb(4).text_size(11).text_color(t.muted).child("Split needs a sidebar of 520 px or more: shown unified.")))
+    .when(!m.hideTabs, (el) => el.child(tabs(t, dk, m, on)))
+    .when(Boolean(m.note), (el) => el.child(div().id("diff-note").flex_none().px(10).pb(4).text_size(11).text_color(t.muted).child(m.noteText ?? "Split needs a sidebar of 520 px or more: shown unified.")))
     .when(Boolean(m.body.notice && m.file.from), (el) => el.child(banner(dk, renamed(m.file), null)))
     .child(m.body.loading ? loading(t) : m.body.notice ? notice(t, m.body.notice) : code(t, k, dk, m, on));
 }
