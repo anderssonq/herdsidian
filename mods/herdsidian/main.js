@@ -24,6 +24,7 @@ import { placeMenu } from "./actions.js";
 import { FilesTab } from "./files-view.js";
 import { ChangesTab, ChangesWatch } from "./changes-view.js";
 import { GitTab } from "./git-view.js";
+import { WriteLock } from "./git-lock.js";
 import { zoomOf } from "./diff-view.js";
 import { keyHint } from "./keys.js";
 import { settings as herdsidianSettings } from "./settings.js"; // herdr has its own settings()
@@ -132,7 +133,10 @@ export default class Notes extends View {
       return true;
     };
     this.host = { cx, selectTab, files: () => this.tabBody("files"), vault: () => this.vault, changes: () => this.changesWatch,
-      textMenu: (event, cx, model) => this.textMenus.open(event, cx, model) };
+      textMenu: (event, cx, model) => this.textMenus.open(event, cx, model),
+      // One write at a time across the Git and Changes tabs (ADR-0018); `note` tells Discard which note is open and dirty.
+      lock: new WriteLock(),
+      note: () => ({ path: this.note ? `${this.vault}/${this.note}` : null, dirty: Boolean(this.dirty) }) };
     // The tab bar: the last motion step, the drag state, the measured control width and its pointer handlers.
     this.motion = null; this.tabDrag = null; this.tabsPx = null; this.tabOn = this.tabHandlers();
     // The snap (the last { px, viewport } sample, the arm, the px this copy asked for, a move with the left button
@@ -1098,6 +1102,8 @@ export default class Notes extends View {
     const { can, on } = full();
     // The Git tab in neither section: its card goes and its next show reloads (AC17, AC45, AC28). No command runs.
     if (!shown.includes("git") || rail) this.gitTab?.left();
+    // The same for Changes: an open Discard card goes when the tab is not shown.
+    if (!shown.includes("changes") || rail) this.changesTab?.left();
     // The name prompt lives in the Notes tab: it closes when Notes is not shown (no cx here: render may not notify).
     if (this.actions.naming && !shown.includes("notes")) this.actions.closeNoteName();
     // The first frame's control width: the full-width button and its gap take 36 px more of the header.

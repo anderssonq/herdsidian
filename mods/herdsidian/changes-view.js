@@ -1,12 +1,13 @@
 // The Changes tab of the right sidebar (V2): the files `git status` lists for the focused pane's repo, with their
-// +N / −N counts, and a per-file diff inside the tab.
+// +N / −N counts, a per-file diff inside the tab, and Stage, Unstage and Discard of one file behind ChangesGate (the one
+// place a Changes write runs, ADR-0018). Plan: .spec/herdsidian-changes-actions-plan.md.
 // main.js makes the ChangesWatch once in init (its count feeds the tab badge) and the ChangesTab on the first render.
-// `host`: { cx, selectTab, files, vault, changes, textMenu } from main.js. host.cx is valid only during init: the watch uses it in its
+// `host`: { cx, selectTab, files, vault, changes, textMenu, lock, note } from main.js. host.cx is valid only during init: the watch uses it in its
 // constructor and nowhere else; later work uses the context each call or task is given.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { exec, readTextFile, watchFolder, shared, setShared } from "herdr";
-import { RADIUS, tokens, diffTokens } from "./tokens.js";
+import { exec, readTextFile, watchFolder, shared, setShared, notify } from "herdr";
+import { RADIUS, tokens, diffTokens, changeTokens } from "./tokens.js";
 import { location } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
@@ -15,18 +16,40 @@ import { emptyFor, cleanState } from "./empty-state-view.js";
 import { badgeOf, splitPath, maxChange, sizeBar, neighbors, diffKey } from "./diff.js";
 import { topArgs, statusArgs, diffArgs, patchArgs, classifyTop, publishes, readRoots, parseStatus, parseNumstat, mergeRows, relevant, summary,
   sumStats, wholeFile, cappedBody, patchBody, execFailed, BINARY, DEBOUNCE_MS, MAX_WAIT_MS } from "./changes.js";
+import { OP_FILES, opOf } from "./git-log.js";
+import { folderOf } from "./git-model.js";
+import { trashItem } from "./vault-io.js";
+import { xyList, stageMark, offered, reasonOf, confirmOf, notRunOf } from "./changes-actions.js";
+import { ChangesGate, PRESS_STALE } from "./changes-gate.js";
+import { MARK_W, stageMarkOf, endWidth, rowActions, headerActions } from "./changes-actions-view.js";
+import { gitCard } from "./git-card-view.js";
+import { changeMenu } from "./text-menu.js";
 
 // Written when the count changes: { count } for the sidebar Changes tab badge.
 const CHANGES_KEY = "herdsidian.changes";
-const EMPTY = { state: "loading", root: null, branch: null, files: [], count: 0, error: null, total: { add: 0, del: 0 }, head: false, on: null };
+const EMPTY = { state: "loading", root: null, branch: null, files: [], count: 0, error: null, total: { add: 0, del: 0 }, head: false, on: null,
+  xy: [], op: null };
 
-// What git says about the focused pane's repo: { state, root, branch, files, count, error, total, head, on }.
+const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes");
+
+// The operation in progress at list time, with no git command. A failed read counts as no file: the gate asks git again.
+async function readOp(root, on) {
+  const present = await Promise.all(OP_FILES.map(([file]) =>
+    readTextFile(`${root}/.git/${file}`, { on }).then((text) => (text === null ? null : file), () => null)));
+  return opOf(present.filter(Boolean));
+}
+
+// What git says about the focused pane's repo: { state, root, branch, files, count, error, total, head, on, xy, op }.
+// xy: one XY pair per listed entry, so xy[i] belongs to files[i]. op: "merge", "rebase"…, null, or
+// undefined when that read did not ask (needOp asks then).
 // state: "loading", "ready", "nofolder", "norepo", "unknown" or "error". `rev` counts the reads applied; `onApply` is the tab's hook.
 export class ChangesWatch {
   constructor(host) {
     this.host = host;
     this.data = EMPTY; this.key = null; this.busy = false; this.again = false; this.watched = null; this.generation = 0;
     this.attempt = null; this.readyRoot = null; this.rev = 0; this.onApply = null;
+    this.dataKey = null; // the location the data was read for; `key` is the one last asked for
+    this.asking = null; // the data needOp reads the operation for
     this.dir = null; // the folder the last applied read checked (the empty state names it)
     // The diff's focus and tabs scroll handles: made here because init is the one place both are known to work (P0-a, F1).
     this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new() };
@@ -47,18 +70,34 @@ export class ChangesWatch {
     this.key = key;
     if (this.busy) { this.again = true; return; }
     this.busy = true;
+    // Only the Changes rows use the operation: a read for the badge alone opens no file of the git dir.
+    const withOp = this.onApply !== null && shownNow();
     cx.spawn(async (cx) => {
       let next;
-      try { next = await this.read(where); }
+      try { next = await this.read(where, withOp); }
       catch (e) { next = { ...EMPTY, state: "error", error: String(e) }; }
       this.busy = false;
       // Focus moved to another folder while git ran: that answer is stale, and the rerun below reads the new one.
-      if (this.key === key) { this.dir = where.cwd ?? null; this.apply(next, where.on, cx); }
+      if (this.key === key) { this.dir = where.cwd ?? null; this.dataKey = key; this.apply(next, where.on, cx); }
       if (this.again) { this.again = false; this.refresh(cx); }
     });
   }
 
-  async read({ cwd, on }) {
+  // A Discard control is drawn (a hovered row, a diff back from hidden) and the last read did not ask for the operation.
+  needOp(cx) {
+    const d = this.data;
+    if (d.state !== "ready" || d.op !== undefined || this.asking === d) return;
+    this.asking = d;
+    cx.spawn(async (cx) => {
+      const op = await readOp(d.root, d.on);
+      // A newer list read came first. With the same files it made no redraw, so ask for it here; a known operation ends it.
+      if (this.data !== d) return this.needOp(cx);
+      this.data = { ...d, op };
+      cx.notify();
+    });
+  }
+
+  async read({ cwd, on }, withOp) {
     this.attempt = null; // the repo being read, so an error can be told from one in the repo of the last good read
     if (!cwd) return { ...EMPTY, state: "nofolder" };
     const top = await exec("git", topArgs(cwd), { on }).catch(() => null);
@@ -69,10 +108,10 @@ export class ChangesWatch {
     if (status.code !== 0) throw new Error(status.stderr.trim() || "Cannot read the git status");
     const { branch, entries } = parseStatus(status.stdout);
     const head = branch?.head !== false;
-    const diff = await exec("git", diffArgs(root, head), { on }).catch(() => null);
+    const [diff, op] = await Promise.all([exec("git", diffArgs(root, head), { on }).catch(() => null), withOp ? readOp(root, on) : undefined]);
     const stats = diff?.code === 0 ? parseNumstat(diff.stdout) : new Map();
     return { state: "ready", root, branch: branch?.name ?? "detached HEAD", files: mergeRows(entries, stats), count: entries.length, error: null,
-      total: sumStats(stats), head, on: on ?? null };
+      total: sumStats(stats), head, on: on ?? null, xy: xyList(status.stdout), op };
   }
 
   apply(next, on, cx) {
@@ -130,6 +169,16 @@ const MINUS = "−";
 const GONE = "This file has no changes any more.";
 const BAR = 5;
 
+// The row an action works on: file `i` of one ready read, with its repo, so a handler kept from an older render can
+// never act on a file of the same name in another repo.
+const rowAt = (d, i) => ({ path: d.files[i].path, from: d.files[i].from, xy: d.xy[i], root: d.root, on: d.on });
+
+// The XY of `row` in the read `d`, or null. One path can be two rows ("D  x" and "?? x"): the untracked one is its own file.
+function latestXy(d, row) {
+  const i = d.files.findIndex((f) => f.path === row.path && f.from === row.from && (f.status === "untracked") === (row.xy === "??"));
+  return i < 0 ? null : d.xy[i];
+}
+
 // One file's diff body: an untracked file read whole, any other the patch of one git call. Never throws.
 async function readBody({ root, head, on }, file) {
   if (file.status === "untracked") {
@@ -142,11 +191,122 @@ async function readBody({ root, head, on }, file) {
 export class ChangesTab {
   constructor(host) {
     this.host = host;
-    // list: the last ready read ({ root, head, on, files }), so a diff kept through a git error still has its tabs.
-    // shown: the diff drawn ({ root, file, rev, body }); pending: the one being read. pane: its mode, widths and wrapped rows.
+    // list: the last ready read (the watch's data), so a diff kept through a git error still has its tabs.
+    // shown: the diff drawn ({ root, on, file, rev, body }); pending: the one being read. pane: its mode, widths and wrapped rows.
     this.pane = new DiffPane(); this.list = null; this.shown = null; this.pending = null;
     this.generation = 0;
     this.hook = (cx) => this.applied(cx);
+    // Each command of the gate wakes the view first: a confirmed step starts after the re-check, outside any handler.
+    // host.lock is shared with the Git tab (ADR-0018); a host without one gives the gate its own.
+    this.tasks = new Set();
+    this.gate = new ChangesGate({ exec: (cmd, args, opts) => { this.wake(); return exec(cmd, args, opts); }, readTextFile,
+      trash: (abs) => { this.wake(); return trashItem(abs); } }, host.lock);
+    // hovered: the path under the pointer. menuFor: the row the last right-click opened a menu for ({ rev, row }).
+    // repoKey: the repo of the card and the result. away: not shown since the last left().
+    // askOp: the tab came back from hidden with a diff open, and that diff view is still open.
+    this.hovered = null; this.menuFor = null; this.repoKey = null; this.away = true; this.askOp = false;
+  }
+
+  // main.js, on each render with another tab or the rail shown: an open card, a press read and a menu's row go (AC13); a
+  // running action does not stop. No command.
+  left() {
+    this.gate.drop();
+    this.away = true; this.hovered = null; this.menuFor = null;
+  }
+
+  visible() {
+    return !this.away && shownNow();
+  }
+
+  // The read the actions work on: the watch's, or the last ready one while git fails in that same repo (a lock race).
+  latest() {
+    const watch = this.host.changes(), d = watch.data;
+    if (d.state === "ready") return d;
+    const kept = d.state === "error" && this.list?.root === watch.readyRoot && this.list.on === (location().on ?? null);
+    return kept ? this.list : null;
+  }
+
+  // `target`: { root, on }, of a row, an outcome or an open diff. The repo shown now: same root and same machine.
+  here(target) {
+    const d = this.latest();
+    return Boolean(d) && d.root === target.root && d.on === (target.on ?? null);
+  }
+
+  // The list is of the folder focused now. After a focus move it is of the old one until the new read is applied.
+  settled() {
+    return this.host.changes().dataKey === JSON.stringify(location());
+  }
+
+  // One action on one row, from its icon, its menu or the diff header. It uses only the row handed in, never the open
+  // diff. No await between press() and run() or open(): the lock is checked and taken in this turn.
+  act(action, row, cx) {
+    const d = this.latest();
+    // A row kept from a repo that is not shown any more.
+    if (!this.here(row)) { this.host.changes().refresh(cx); return cx.notify(); }
+    const before = this.gate.result;
+    const answer = this.gate.press(action, row, { root: row.root, on: row.on, head: d.head, op: d.op, latest: () => latestXy(d, row),
+      note: this.host.note?.() ?? null });
+    if (answer === "run") this.finish(this.gate.run(), cx);
+    else if (answer === "read") this.finish(this.gate.open(), cx);
+    // Refused with a text: the list is behind git (AC27). A press while another action runs changes nothing.
+    else if (this.gate.result && this.gate.result !== before) this.host.changes().refresh(cx);
+    cx.notify();
+  }
+
+  // The card's confirm button: the gate re-checks the folder focused now and the note open now, then runs.
+  confirm(cx) {
+    if (!this.gate.card) return;
+    // Changes hidden while the card was open: close it, run nothing.
+    if (!this.visible()) { this.gate.drop(); return cx.notify(); }
+    this.finish(this.gate.confirm(location(), this.host.note?.() ?? null), cx);
+    cx.notify();
+  }
+
+  // A row of the popup menu, through Notes. The popup's target only names a row: it must be the one the menu was opened
+  // for, and the action uses the row remembered here. One menu gives one request.
+  request(op, target, cx) {
+    const menu = this.menuFor;
+    this.menuFor = null;
+    if (!menu || !this.visible()) return;
+    const { row, rev } = menu;
+    if (row.root === target.root && row.on === (target.on ?? null) && row.path === target.path && rev === target.rev) return this.act(op, row, cx);
+    const d = this.latest();
+    if (d) this.gate.result = notRunOf({ action: op, root: d.root, on: d.on, path: target.path }, PRESS_STALE);
+    this.host.changes().refresh(cx);
+    cx.notify();
+  }
+
+  // A redraw through every live action task. A failed redraw is ignored: it must never turn a started write into a failure.
+  wake() {
+    for (const task of this.tasks) {
+      try { task.cx.notify(); } catch { /* a dead context: the next redraw shows the state */ }
+    }
+  }
+
+  // The end of an action: git is read again at once (AC8), and the outcome is in the panel while this repo is shown, else
+  // in a notice (AC28). Notes draws both tabs, so a redraw here also shows the Git tab that the shared lock is free.
+  finish(promise, cx) {
+    cx.spawn(async (cx) => {
+      const task = { cx };
+      this.tasks.add(task);
+      try {
+        const outcome = await promise;
+        if (!outcome) return;
+        // The press read opened a card: the keyboard moves to the tab, so escape closes it.
+        if (outcome === "card") { if (this.visible()) this.host.changes().handles?.focus?.focus(); return; }
+        // Focus already moved: the next read can drop the panel before anyone sees it, so the notice tells it.
+        if (!this.visible() || !this.settled() || !this.here(outcome)) {
+          notify({ title: `${folderOf(outcome.root)}: ${outcome.title}`, ...(outcome.lines[0] ? { body: outcome.lines[0] } : {}),
+            level: outcome.kind === "done" ? "success" : outcome.kind === "not-run" ? "warning" : "error" });
+          // Another folder of the same repo keeps the panel: it has git's full text and Copy.
+          if (this.gate.result === outcome && !(this.visible() && this.here(outcome))) this.gate.dismiss();
+        }
+        this.host.changes().refresh(cx);
+      } finally {
+        this.tasks.delete(task);
+        cx.notify();
+      }
+    });
   }
 
   // Shows the file in the Files tab. The preview is made on that tab's next render.
@@ -158,13 +318,19 @@ export class ChangesTab {
 
   // The watch applied a read: work only while this tab is the one shown; otherwise the next render catches up.
   applied(cx) {
-    if (shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes")) this.sync(cx);
+    if (shownNow()) this.sync(cx);
   }
 
-  // Three cheap compares against the watch; each read it starts runs in a task.
+  // Four cheap compares against the watch; each read it starts runs in a task.
   sync(cx) {
     const watch = this.host.changes(), d = watch.data;
-    if (d.state === "ready") this.list = { root: d.root, head: d.head, on: d.on, files: d.files };
+    if (d.state === "ready") this.list = d;
+    // Another repo or machine: the card, a press read in flight and a result of the old one go (AC13).
+    const repo = this.latest(), key = repo && JSON.stringify([repo.root, repo.on]);
+    if (key !== this.repoKey) {
+      this.repoKey = key; this.hovered = null; this.menuFor = null;
+      this.gate.drop(repo?.root ?? null, repo?.on ?? null);
+    }
     // Another repo closes the diff; an error in the repo of the last good read (a lock race) keeps it.
     const open = this.pending ?? this.shown;
     if (open && (d.state === "error" ? watch.readyRoot : d.root) !== open.root) this.close();
@@ -184,7 +350,7 @@ export class ChangesTab {
   // Reads `file` of the last ready list; the diff shown stays until the answer arrives.
   load(file, cx) {
     const list = this.list, gen = ++this.generation;
-    this.pending = { root: list.root, file, rev: this.host.changes().rev };
+    this.pending = { root: list.root, on: list.on, file, rev: this.host.changes().rev };
     // A binary numstat needs no read.
     if (file.status !== "untracked" && file.add === null) return this.show({ notice: BINARY });
     cx.spawn(async (cx) => {
@@ -198,10 +364,10 @@ export class ChangesTab {
   }
 
   show(body) {
-    const { root, file, rev } = this.pending;
+    const { root, on, file, rev } = this.pending;
     const moved = this.shown?.file.path !== file.path;
     this.pending = null;
-    this.shown = { root, file, rev, body, rows: null };
+    this.shown = { root, on, file, rev, body, rows: null };
     if (!moved) return;
     const index = this.list.files.findIndex((f) => f.path === file.path);
     if (index >= 0) this.host.changes().handles?.tabs?.scroll_to_item(index);
@@ -223,7 +389,17 @@ export class ChangesTab {
     return neighbors(this.list?.files ?? [], open?.file.path);
   }
 
+  // Escape closes an open card, in the list and in the diff. No key confirms one. -> whether it did.
+  cardKey(e, cx) {
+    if (e.keystroke !== "escape" || !this.gate.card) return false;
+    this.gate.cancel();
+    cx.stop_propagation();
+    cx.notify();
+    return true;
+  }
+
   key(e, cx) {
+    if (this.cardKey(e, cx)) return;
     const n = this.near();
     const act = diffKey(e.keystroke, {
       prev: () => n.prev && this.openFile(n.prev, cx),
@@ -261,16 +437,80 @@ export class ChangesTab {
       .children(Array.from({ length: BAR }, (_v, i) => div().w(3).h(9).bg(color(i))));
   }
 
-  row(t, k, file, max) {
+  // What the drawn actions of the read `d` need: `ctx` as reasonOf reads it, and the press.
+  acts(d) {
+    return { ctx: { busy: this.gate.lock.busy, op: d.op, on: d.on }, run: (action, row, cx) => this.act(action, row, cx) };
+  }
+
+  // A right-click on a row. The row is remembered here; the popup gets its name only.
+  openMenu(row, acts, e, cx) {
+    const { root, on, path } = row, rev = this.host.changes().rev;
+    this.menuFor = { rev, row };
+    const live = offered(row.xy, path).filter((action) => !reasonOf(action, row, acts.ctx));
+    this.host.textMenu(e, cx, changeMenu({ root, on, path, rev, live, canOpen: true }));
+  }
+
+  // The right end of a row: the counts and the bar, and the icons over them while hovered. The slot is at least as wide as
+  // the icons in both states, so the path never moves (P3).
+  end(t, k, file, { row, max, acts }) {
+    const hovered = this.hovered === file.path;
+    return h_flex().id(`changes-end-${file.path}`).relative().flex_none().h_full().min_w(endWidth(row)).items_center().justify_end()
+      .child(h_flex().gap(8).items_center().when(hovered, (el) => el.opacity(0))
+        .children(this.counts(t, file))
+        .child(this.bar(t, k, file, max)))
+      .when(hovered, (el) => el.child(rowActions(t, row, acts)));
+  }
+
+  // `m`: { row, max, acts, marks }. row: what an action works on. marks: some row has a stage mark, so each keeps its slot.
+  row(t, k, file, m) {
     const badge = badgeOf(file.status), { dir, name } = splitPath(file.path);
     return h_flex().id(`change-${file.path}`).h(28).flex_none().px(8).gap(8).items_center().rounded(RADIUS.control)
       .cursor_pointer().hover((s) => s.bg(k.pill)).on_click((_e, cx) => this.openFile(file.path, cx))
+      .on_hover((on, cx) => this.hover(file.path, on, cx))
+      .on_mouse_down("right", (e, cx) => this.openMenu(m.row, m.acts, e, cx))
+      .when(m.marks, (el) => el.child(stageMarkOf(t, m.row) ?? div().w(MARK_W).flex_none()))
       .child(div().w(10).flex_none().text_size(11).font_semibold().text_color(t[badge.color] ?? t.muted).child(badge.letter))
       .child(h_flex().flex_1().min_w(0).items_center()
         .when(dir !== "", (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(dir)))
         .child(div().min_w(0).truncate().text_color(t.foreground).child(name)))
-      .children(this.counts(t, file))
-      .child(this.bar(t, k, file, max));
+      .child(this.end(t, k, file, m));
+  }
+
+  // The exit of the row left can come after the entry of the next one.
+  hover(path, on, cx) {
+    if (on) { this.hovered = path; this.host.changes().needOp(cx); }
+    else if (this.hovered === path) this.hovered = null;
+    cx.notify();
+  }
+
+  // The rows of the read `d`. The mark slot is there only when a row drawn has a mark (D13).
+  rows(t, k, d) {
+    const max = maxChange(d.files), acts = this.acts(d), rows = d.files.map((_f, i) => rowAt(d, i));
+    const marks = rows.some((row) => stageMark(row.xy, row.path));
+    return d.files.map((file, i) => this.row(t, k, file, { row: rows[i], max, acts, marks }));
+  }
+
+  // The Discard card and the result panel, or null. Built here only; the list, the clean state and the diff place it.
+  // Each handler is bound to the card or result it was drawn for: one kept from an older card does nothing.
+  card(t) {
+    const card = this.gate.card, result = this.gate.result && this.here(this.gate.result) ? this.gate.result : null;
+    if (!card && !result) return null;
+    const panel = result && { title: result.title, lines: result.lines, failed: result.kind === "failed" || result.kind === "no-answer" };
+    return gitCard(t, changeTokens(t), { confirm: card && { ...confirmOf(card), busy: this.gate.lock.busy }, result: panel }, {
+      confirm: (cx) => { if (this.gate.card === card) this.confirm(cx); },
+      cancel: (cx) => { if (this.gate.card === card) this.gate.cancel(); cx.notify(); },
+      copy: (cx) => cx.write_to_clipboard(result.full),
+      close: (cx) => { if (this.gate.result === result) this.gate.dismiss(); cx.notify(); },
+    }, "changes");
+  }
+
+  // The header buttons of the open diff: none while it loads, once its file left the list, or when the list is of another
+  // repo or machine than the diff drawn.
+  diffActions(open, loading) {
+    const d = this.latest();
+    if (loading || open.body.notice === GONE || !this.here(open)) return [];
+    const i = d.files.findIndex((f) => f.path === open.file.path && f.status === open.file.status);
+    return i < 0 ? [] : headerActions({ ...this.acts(d), row: rowAt(d, i) });
   }
 
   // A read of another file shows its header over "Loading diff…"; a re-read of the same file keeps its rows.
@@ -279,7 +519,8 @@ export class ChangesTab {
     const open = loading ? this.pending : this.shown, file = open.file, files = this.list?.files ?? [];
     const { index, prev, next } = neighbors(files, file.path);
     const parts = paneParts(t, this.pane, open, loading);
-    const m = { ...parts.m, file, files, index, prev, next, handles: this.host.changes().handles };
+    const m = { ...parts.m, file, files, index, prev, next, handles: this.host.changes().handles,
+      actions: this.diffActions(open, loading), between: this.card(t) };
     return diffView(t, diffTokens(t), m, {
       ...parts.on,
       back: (cx) => { this.close(); cx.notify(); },
@@ -297,25 +538,41 @@ export class ChangesTab {
     const watch = this.host.changes();
     watch.check(cx);
     watch.onApply = this.hook;
+    const back = this.away;
+    this.away = !shownNow();
     this.sync(cx);
+    // The header has no row to hover. Kept until the diff closes: a list read started while hidden can end at any time after
+    // this, with no operation. needOp asks once per list read and does nothing when the operation is known, so no loop.
+    this.askOp = Boolean(this.shown || this.pending) && (this.askOp || (back && !this.away));
+    if (this.askOp) watch.needOp(cx);
     const d = watch.data, k = tokens(t);
     const root = v_flex().id("tab-changes").flex_1().min_h(0).text_color(t.foreground).text_size(12.5)
       .on_size_change((size, cx) => this.resized(size, cx));
-    if (this.shown || this.pending) return root.child(this.diff(t));
+    if (this.shown || this.pending) {
+      this.hovered = null; // the rows are gone with no pointer exit
+      return root.child(this.diff(t));
+    }
     const empty = emptyFor(t, k, d.state, watch.dir);
     if (empty) return root.child(empty);
-    if (d.state === "ready" && d.count === 0) return root.child(cleanState(t, k, summary(0, d.branch), d.root ?? watch.dir));
+    const card = this.card(t), focus = watch.handles?.focus;
+    // Only while a card is open: escape closes it. With a diff open, diff-view has the handle and the keys.
+    const keyed = root.when(Boolean(this.gate.card), (el) => el.when(Boolean(focus), (el) => el.track_focus(focus))
+      .on_key_down((e, cx) => this.cardKey(e, cx)).on_mouse_down("left", () => focus?.focus()));
+    if (d.state === "ready" && d.count === 0) {
+      return keyed.when(Boolean(card), (el) => el.child(card)).child(cleanState(t, k, summary(0, d.branch), d.root ?? watch.dir));
+    }
     const line = d.state === "ready" ? summary(d.count, d.branch) : d.state === "loading" ? "Loading changes…" : d.error;
-    const more = d.count - d.files.length, max = maxChange(d.files);
+    const more = d.count - d.files.length;
     const { add, del } = d.total ?? { add: 0, del: 0 };
-    return root
+    return keyed
       .child(h_flex().id("changes-head").h(30).flex_none().pr(14).items_center()
         .child(div().id("changes-summary").h(30).flex_1().min_w(0).px(14).flex().items_center().text_size(12).text_color(t.muted).truncate().child(line))
         .when(d.state === "ready" && (add > 0 || del > 0), (el) => el.child(h_flex().id("changes-total").flex_none().gap(6).text_size(12)
           .when(add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${add}`)))
           .when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`${MINUS}${del}`))))))
+      .when(Boolean(card), (el) => el.child(card))
       .child(v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().px(6).pb(8)
-        .children(d.files.map((file) => this.row(t, k, file, max)))
+        .children(this.rows(t, k, d))
         .when(more > 0, (el) => el.child(div().px(8).py(6).text_size(11).text_color(t.muted).child(`${more} more files not shown`))));
   }
 }

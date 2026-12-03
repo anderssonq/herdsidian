@@ -1,10 +1,12 @@
 // The Git tab's write actions, pure: the command builders, the branch-name pre-check, the disabled reasons, the confirm
 // texts, the re-check compare and the outcome of a result. No herdr, gpui-kit or gpui-base import, so Node tests import it.
 export const ACTIONS = ["fetch", "pull", "push", "branch", "stash", "pop"];
-export const LABELS = { fetch: "Fetch", pull: "Pull", push: "Push", branch: "Branch", stash: "Stash", pop: "Pop" };
+// The last three are the Changes tab's: the shared lock's "<Label> is running" names them (ADR-0018).
+export const LABELS = { fetch: "Fetch", pull: "Pull", push: "Push", branch: "Branch", stash: "Stash", pop: "Pop",
+  stage: "Stage", unstage: "Unstage", discard: "Discard" };
 const NETWORK_TIMEOUT_MS = 120000;
 // Herdr's exec default when no timeout is passed.
-const DEFAULT_TIMEOUT_MS = 30000;
+export const DEFAULT_TIMEOUT_MS = 30000;
 
 const STALE_TEXT = "The repo changed since you asked. Check again.";
 export const BAD_NAME = "Not a valid branch name";
@@ -131,8 +133,8 @@ export function commandOf(card, input) {
 }
 
 // Output lines a person can read: no empty line, no hint.
-const linesOf = (text) => String(text ?? "").split(/\r\n|\n|\r/).map((l) => l.trimEnd()).filter((l) => l && !l.trimStart().startsWith("hint:"));
-const fullOf = (stdout, stderr) => [stdout, stderr].filter(Boolean).join("\n");
+export const linesOf = (text) => String(text ?? "").split(/\r\n|\n|\r/).map((l) => l.trimEnd()).filter((l) => l && !l.trimStart().startsWith("hint:"));
+export const fullOf = (stdout, stderr) => [stdout, stderr].filter(Boolean).join("\n");
 const base = (card) => ({ action: card.action, root: card.root, on: card.on });
 
 // AC50, AC53. `result` is exec's { code, stdout, stderr }; `extra.stash` is the top stash read again after the action (R7).
@@ -150,11 +152,12 @@ export function outcomeOf(card, result, extra = {}) {
   return { ...base(card), kind: "failed", title: `${label} failed`, lines, full };
 }
 
+export const noAnswerText = (seconds) => `Git did not answer in ${seconds} s. Check the repo in a terminal before you try again.`;
+
 // A rejected exec (a timeout, a start failure, a machine out of reach): git may have done part of the work.
 export function noAnswerOf(card, message) {
   const seconds = (commandOf(card, "").timeout ?? DEFAULT_TIMEOUT_MS) / 1000;
-  return { ...base(card), kind: "no-answer", title: `${LABELS[card.action]} failed`,
-    lines: [`Git did not answer in ${seconds} s. Check the repo in a terminal before you try again.`], full: String(message ?? "") };
+  return { ...base(card), kind: "no-answer", title: `${LABELS[card.action]} failed`, lines: [noAnswerText(seconds)], full: String(message ?? "") };
 }
 
 // The re-check found another repo state: nothing ran.

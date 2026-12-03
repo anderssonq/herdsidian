@@ -113,7 +113,10 @@ herdsidian: ~/code/acme-api
 - **Files and Changes tabs.** Files browses and previews the files of the focused pane's
   folder. The preview wraps long lines and colors code, web files included. Changes lists
   the changed files of its repo (from `git status` and `git diff --numstat`) with +N / −N,
-  and a count badge on the tab; a click opens the file's diff (see Changes diff).
+  and a count badge on the tab; a click opens the file's diff (see Changes diff). Hover a
+  file, right-click it or open its diff to Stage it, Unstage it or Discard its changes. A
+  file shows a mark when it is staged or partly staged. Discard asks first, and a file git
+  does not track goes to the Trash.
 - **Changes diff.** Click a changed file to see its diff in the tab. From 520 px of sidebar
   width the view is split (old and new side by side); below that it is unified. Added lines
   use the theme's green and removed lines its red, with the changed words marked. File tabs
@@ -340,9 +343,19 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
 
 ## What it runs and stores
 
-- `herdsidian` reads and writes only inside the vault you choose. It runs `find` and `sh`
+- The Notes tab of `herdsidian` reads and writes only inside the vault you choose. It runs `find` and `sh`
   to list notes, `awk` to read their links, `git` to find an agent's repo folder, and
   `open` (macOS) or `xdg-open` (Linux) for web links.
+- **The Changes tab writes to the git index and the work tree** of the focused pane's repo:
+  Stage, Unstage, and Discard after a confirm in the tab (it re-checks the file first). It
+  runs `git add`, `git restore` and `git rm --cached` on the row you pick (a rename is two
+  paths; Stage on an untracked folder adds its files), never with `--force`, and never
+  `git reset` or `git clean`. Before a Discard it also reads `git rev-parse`,
+  `git status --porcelain=v2`, `git hash-object` and `git ls-files`, runs a small `sh` check
+  that the file exists, and reads git's operation files such as `MERGE_HEAD` (also read with the list while the tab is shown). A file git does not track, or one that is not in the last
+  commit, moves to the macOS Trash with `/usr/bin/trash`; on a remote machine there is no
+  Trash, so that Discard is off. A folder is never discarded. One git write runs at a time
+  in the Changes and Git tabs.
 - Context links live in `${XDG_STATE_HOME:-~/.local/state}/herdsidian/context.json`:
   machine-local, never in the vault. A file written by a newer Herdsidian is shown and
   never overwritten.
@@ -456,7 +469,8 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   mod; its folder icon is the vault's folder, in the accent color. It does not get later fixes
   to Herdr's `files`. The **Changes** tab is our own list: Herdr's `changes` mod cannot be
   restyled or hosted. It runs `git status --porcelain=v1 -z` and `git diff --numstat`, and one
-  `git diff -U3` for a file only when you open its diff.
+  `git diff -U3` for a file only when you open its diff. Its Stage, Unstage and Discard
+  actions run the commands listed in "What it runs and stores".
 
 ---
 

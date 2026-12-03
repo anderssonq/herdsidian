@@ -2,7 +2,7 @@
 // update. Canonical copy: lib/release.js. Pure (no Herdr or GPUI imports), so Node tests import it.
 
 // Newest first; lint checks it equals the `## x.y.z` headings of CHANGELOG.md, in order.
-export const RELEASES = ["1.6.0", "1.5.0", "1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0"];
+export const RELEASES = ["1.7.0", "1.6.0", "1.5.0", "1.4.0", "1.3.0", "1.2.0", "1.1.0", "1.0.0"];
 export const HERDSIDIAN_VERSION = RELEASES[0];
 
 // shared() key holding { welcomed, lastSeen }: written whole by the toolbar's gate.

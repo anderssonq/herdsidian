@@ -2,6 +2,7 @@
 // ActionGate (press, confirm, the re-check, the run, the outcome). Pure: io = { exec, readTextFile } is handed in.
 import { dirsArgs, parseDirs, statusArgs2, parseStatus2, refsArgs, parseRefs, remotesArgs, parseRemotes, stashTopArgs,
   parseStashTop, OP_FILES, opOf } from "./git-log.js";
+import { WriteLock } from "./git-lock.js";
 import { BAD_NAME, CHECK_FAILED, branchNameError, cardOf, checkNameCommand, commandOf, disabledReason, noAnswerOf, outcomeOf,
   sameForAction, staleOf } from "./git-actions.js";
 
@@ -35,14 +36,27 @@ export async function readSnapshot(io, where) {
 }
 
 export class ActionGate {
-  constructor(io) {
+  // One argument: a private lock, as before ADR-0018. The host passes the lock it shares with the Changes tab.
+  constructor(io, lock = new WriteLock()) {
     this.io = io;
+    this.lock = lock;
     this.card = null;
-    this.running = null;
     this.result = null;
     this.nameError = null;
     this.pending = null;
-    this.confirming = false;
+  }
+
+  // A setter too: a locked test assigns `running` during a re-check.
+  get running() {
+    return this.lock.running;
+  }
+
+  set running(value) {
+    this.lock.running = value;
+  }
+
+  get confirming() {
+    return this.lock.checking !== null;
   }
 
   // AC45: no command runs here. Fetch answers "run" (the caller then awaits run()); the others open a card.
@@ -111,7 +125,7 @@ export class ActionGate {
 
   // `confirming` covers only the reads; `running` alone guards the write. -> the fresh snapshot, or null for a refused name.
   async recheck(card, where, name) {
-    this.confirming = true;
+    this.lock.checking = { action: card.action, root: card.root, on: card.on };
     try {
       if (card.action === "branch") {
         const { cmd, args } = checkNameCommand(card.root, name);
@@ -124,7 +138,7 @@ export class ActionGate {
       }
       return await readSnapshot(this.io, where);
     } finally {
-      this.confirming = false;
+      this.lock.checking = null;
     }
   }
 

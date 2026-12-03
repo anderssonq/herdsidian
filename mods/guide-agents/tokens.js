@@ -160,22 +160,36 @@ export function diffTokens(t) {
   };
 }
 
+// The sidebar surfaces a text sits on: glass off, the opaque glass sheet; glass on, the glass over white and over black.
+function sidebarsOf(t) {
+  const sheet = tokens(t).glass;
+  return t.background === CLEAR ? DESKTOPS.map((b) => over(sheet, b)) : [over(sheet, t.chrome)];
+}
+
+// `base` pushed toward black (light theme) or white (dark theme) in 0.05 steps until it has `min`:1 on every surface.
+function pushOn(t, surfaces, base, min, under = (s) => s) {
+  const toward = isLight(t) ? "#000000" : "#ffffff";
+  for (let i = 0; i <= 20; i++) {
+    const c = mix(base, toward, i / 20);
+    if (surfaces.every((s) => contrast(c, under(s)) >= min)) return c;
+  }
+  return toward;
+}
+
+// Changes tab card colors (D15). `errorText` is t.blocked pushed to 4.5:1 on the panel fill (the pill over each sidebar
+// surface); `noteText` is the foreground. Only t.blocked and t.foreground are read, so small themes work.
+export function changeTokens(t) {
+  const pill = tokens(t).pill;
+  return { errorText: pushOn(t, sidebarsOf(t), t.blocked, 4.5, (s) => over(pill, s)), noteText: t.foreground };
+}
+
 // Git tab colors (Decision 7). Six lanes in the order ansi4, ansi2, ansi5, ansi3, ansi6, ansi1. `line` and
 // `pillText` are the lane color pushed toward black (light theme) or white (dark theme) in 0.05 steps until
 // they reach 3:1 and 4.5:1 on every sidebar surface (glass off: the opaque glass sheet; glass on: the glass
 // over white and over black). `errorText` is t.blocked pushed to 4.5:1. t.background is never read as a color.
 export function gitTokens(t) {
-  const glass = t.background === CLEAR;
-  const sheet = tokens(t).glass;
-  const sidebars = glass ? DESKTOPS.map((b) => over(sheet, b)) : [over(sheet, t.chrome)];
-  const toward = isLight(t) ? "#000000" : "#ffffff";
-  const push = (base, min, under = (s) => s) => {
-    for (let i = 0; i <= 20; i++) {
-      const c = mix(base, toward, i / 20);
-      if (sidebars.every((s) => contrast(c, under(s)) >= min)) return c;
-    }
-    return toward;
-  };
+  const sidebars = sidebarsOf(t);
+  const push = (base, min, under) => pushOn(t, sidebars, base, min, under);
 
   const lanes = ["ansi4", "ansi2", "ansi5", "ansi3", "ansi6", "ansi1"].map((key) => {
     const raw = t[key];
