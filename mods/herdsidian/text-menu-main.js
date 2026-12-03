@@ -52,6 +52,10 @@ export class TextMenus {
     if (op === "send") return this.send(cx);
     if (op === "reveal-image") return view.images.reveal(target);
     if (op === "edit") { if (view.note && view.note === target?.note) view.setMode("edit"); return; }
+    if (op === "stage" || op === "unstage" || op === "discard") {
+      if (target?.surface === "change") view.tabBody("changes").request(op, target, cx);
+      return;
+    }
     if (op === "open-files") { if (target?.root && target.path) view.tabBody("changes").open(target.root, target.path, cx); return; }
     const editor = this.editorOf(target);
     const gone = () => notify({ title: "Nothing changed: the text is no longer open", level: "warning" });

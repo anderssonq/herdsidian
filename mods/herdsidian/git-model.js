@@ -7,6 +7,9 @@ const SLOTS = 6;
 
 export const shortHash = (hash) => String(hash || "").slice(0, 7);
 
+// The last folder name of a root, for a notice title.
+export const folderOf = (root) => String(root ?? "").split("/").filter(Boolean).pop() ?? "";
+
 // The first letter (one whole code point) of each of the first and the last word that has a letter.
 export function initialsOf(name) {
   const letters = [];

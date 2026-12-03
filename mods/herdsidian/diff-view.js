@@ -23,6 +23,13 @@ const idleButton = (id, t, icon, tip) =>
   div().id(id).size(28).flex_none().flex().items_center().justify_center().text_color(t.muted).tooltip(tip)
     .child(svg(icon).size(14));
 
+// A Changes action of the header (22 px): enabled it runs; disabled (`reason`) it is muted, has no hover and shows the reason.
+const actionButton = (t, a) => {
+  const base = div().id(`diff-act-${a.action}`).size(22).flex_none().flex().items_center().justify_center().rounded(RADIUS.control).text_color(t.muted)
+    .tooltip(a.reason ?? a.tip).child(svg(a.icon).size(14));
+  return a.reason ? base : base.hover((s) => s.bg(tokens(t).pill).text_color(t.foreground)).cursor_pointer().on_click((_e, cx) => a.run(cx));
+};
+
 const modeButton = (t, m, on, mode, label) =>
   div().id(`diff-mode-${mode}`).px(7).h(20).flex().items_center().rounded(RADIUS.control).text_size(11.5).cursor_pointer()
     .text_color(m.mode === mode ? t.foreground : t.muted).when(m.mode === mode, (el) => el.bg(t.raised))
@@ -38,6 +45,7 @@ function header(t, k, m, on) {
     .child(h_flex().flex_none().p(1).gap(1).items_center().rounded(RADIUS.control).bg(k.pill)
       .child(modeButton(t, m, on, "unified", "Unified"))
       .child(modeButton(t, m, on, "split", "Split")))
+    .children((m.actions ?? []).map((a) => actionButton(t, a)))
     .child(m.prev ? iconButton("diff-prev", t, ARROW_UP, "Previous file", (_e, cx) => on.prev(cx)) : idleButton("diff-prev", t, ARROW_UP, "Previous file"))
     .child(m.next ? iconButton("diff-next", t, ARROW_DOWN, "Next file", (_e, cx) => on.next(cx)) : idleButton("diff-next", t, ARROW_DOWN, "Next file"))
     .when(!m.hideOpenFiles, (el) => el.child(iconButton("diff-open-files", t, "file-text", "Open in Files", (_e, cx) => on.openFiles(cx))));
@@ -196,6 +204,8 @@ export function paneParts(t, pane, open, reading) {
 //   note: show the narrow-sidebar note
 //   hideOpenFiles: true leaves out the "Open in Files" button (then openFiles is not needed) · backTip: the tooltip of the
 //   back button (default "Back to the changes")
+//   actions (optional): [{ action, icon, tip, reason, run(cx) }] drawn as diff-act-<action> before the arrows; `reason` set = disabled
+//   between (optional): an element drawn under the header (the Changes card)
 //   body: { rows, more } (rows from unifiedRows or splitRows; `more` is the real line count when capped) or { notice } or { loading: true }
 //   height: the code area's height in css px, or null · handles: { focus, tabs } made in a spawn task, or undefined
 // `on`, each with the gpui `cx` last: back(cx) · openFiles(cx) · prev(cx) · next(cx) · pick(path, cx) · toggle(mode, cx)
@@ -208,6 +218,7 @@ export function diffView(t, dk, m, on) {
     .on_key_down((e, cx) => on.key(e, cx))
     .on_mouse_down("left", (e, cx) => on.press(e, cx))
     .child(header(t, k, m, on))
+    .when(Boolean(m.between), (el) => el.child(m.between))
     .child(tabs(t, dk, m, on))
     .when(Boolean(m.note), (el) => el.child(div().id("diff-note").flex_none().px(10).pb(4).text_size(11).text_color(t.muted).child("Split needs a sidebar of 520 px or more: shown unified.")))
     .when(Boolean(m.body.notice && m.file.from), (el) => el.child(banner(dk, renamed(m.file), null)))

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+### New
+- **Stage, unstage and discard from the Changes tab.** Hover a file, right-click it or open its diff to stage it, unstage it or discard its changes. Discard asks first, and a file git does not track goes to the Trash.
+- **Staged marks.** A file in the Changes list shows when it is staged or partly staged.
+
 ## 1.6.0
 
 ### New

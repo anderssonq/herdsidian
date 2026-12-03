@@ -571,6 +571,11 @@ Look (layout root):
     command builders, the disabled reasons, the confirm texts and the result text).
     `git-run.js` (the snapshot read and `ActionGate`, the one place a write runs). `git-graph-view.js`, `git-detail-view.js` and `git-card-view.js`
     draw the graph, the commit detail and the confirm card; `git-view.js` holds the tab.
+    `git-lock.js` is the write lock, shared by `ActionGate` and `ChangesGate`.
+  - The Changes actions (Stage, Unstage, Discard), files kept pure: `changes-actions.js` (the
+    row states, the command builders, the disabled reasons and the texts) and `changes-gate.js`
+    (`ChangesGate`, the one place a Changes write runs). `changes-actions-view.js` draws the
+    stage marks and the icon buttons; `changes-view.js` holds the tab and the confirm card.
   - Tests for the Herdr-side additions are in `tests/io.test.js` (`allNotes`,
       `listNotes`, `noteTime`, `backoffMs`, `afterOutage`, `underVault`, `touches`) and `tests/lint.test.js` (the new rules).
   From `herdr`: `exec` (`sh` to list a folder and to read `XDG_STATE_HOME`,
@@ -780,7 +785,16 @@ Look (layout root):
   or another repo is shown, a Herdr notice titled "<folder>: <Action> done" or "<folder>:
   <Action> failed" is sent, and its body is the first line of git's result (on the same repo
   with Git shown, the result panel shows instead). Output otherwise stays in
-  memory only: never in `shared()`, `localStorage`, a file or a log. The Changes tab reads no agent session file. A commit's text can be private: use demo data for any published picture.
+  memory only: never in `shared()`, `localStorage`, a file or a log. The Changes tab reads no agent session file.
+  The Changes tab now writes to the git index and the work tree of that repo: Stage, Unstage and
+  Discard (Discard only after a confirm in the tab and a re-check of the file). It runs `git add`,
+  `git restore` and `git rm --cached` on the row you pick (a rename is two paths; Stage on an
+  untracked folder adds its files; never `--force`, `reset`, `clean` or `stash`). Before a Discard
+  it also reads `rev-parse`, `status --porcelain=v2`, `hash-object` and `ls-files`, runs a small
+  `sh` check that the file exists, and reads git's operation files such as `MERGE_HEAD` (also read with the list while the tab is shown). It
+  moves a file that git does not track, or that is not in the last commit, to the macOS Trash
+  with `/usr/bin/trash` (only in `vault-io.js`). A remote machine has no Trash, so that Discard is
+  off there. One git write of the mod runs at a time, in the Changes and Git tabs. A commit's text can be private: use demo data for any published picture.
 - Grok hook: `scripts/grok-status-line.sh` (macOS; only `/bin/sh` and `/usr/bin/plutil`) is
   installed by hand in `~/.grok/config.toml` as `[ui.status_line]` with `type = "command"`;
   Herdsidian never edits that file. It writes only

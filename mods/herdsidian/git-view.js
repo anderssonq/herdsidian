@@ -1,7 +1,7 @@
 // The Git tab of the right sidebar: the repo state, the commit graph, the detail of the selected commit, its per-file
 // diff and the six actions behind ActionGate (the one place a write runs, ADR-0009). Plan: .spec/herdsidian-git-tab-plan.md.
 // main.js makes the GitTab in init (its input states and handles need init's cx) and calls left() when another tab or
-// the rail shows. `host`: { cx, selectTab, files, vault, changes, textMenu }; host.cx is used in the constructor only.
+// the rail shows. `host`: { cx, selectTab, files, vault, changes, textMenu, lock }; host.cx is used in the constructor only.
 // render never awaits and never runs a command: each read starts in cx.spawn with a generation number and the repo key.
 import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
@@ -16,7 +16,7 @@ import { neighbors, diffKey } from "./diff.js";
 import { BINARY, firstLine, execFailed, patchBody } from "./changes.js";
 import { LOG_PAGE, logArgs, parseLog, commitFilesArgs, parseCommitFiles, commitPatchArgs } from "./git-log.js";
 import { layoutLanes, laneGeometry } from "./git-lanes.js";
-import { refsByCommit, shownRefs, refsKey, pickPill, matchCommits, headerOf, clampSplit } from "./git-model.js";
+import { refsByCommit, shownRefs, refsKey, pickPill, matchCommits, headerOf, clampSplit, folderOf } from "./git-model.js";
 import { ACTIONS, LABELS, disabledReason, confirmText } from "./git-actions.js";
 import { readSnapshot, ActionGate } from "./git-run.js";
 import { gitGraph, gitMessage } from "./git-graph-view.js";
@@ -34,8 +34,6 @@ const FILTER_NOTE = 19;
 const DETAIL_CACHE = 50;
 const YES = { pull: "Pull", push: "Push", branch: "Create branch", stash: "Stash", pop: "Pop" };
 
-const folderOf = (root) => String(root ?? "").split("/").filter(Boolean).pop() ?? "";
-
 const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("git");
 
 export class GitTab {
@@ -43,7 +41,8 @@ export class GitTab {
     this.host = host;
     // The gate's exec wakes the view first: the write starts after the re-check, outside any handler, and the buttons must show it.
     this.tasks = new Set();
-    this.gate = new ActionGate({ exec: (cmd, args, opts) => { this.wake(); return exec(cmd, args, opts); }, readTextFile });
+    // host.lock is shared with the Changes tab (ADR-0018); a host without one gives the gate its own.
+    this.gate = new ActionGate({ exec: (cmd, args, opts) => { this.wake(); return exec(cmd, args, opts); }, readTextFile }, host.lock);
     this.filter = InputState.new({ placeholder: "Filter commits, branches, authors…" });
     this.filter.on("change", (_e, cx) => { this.query = this.filter.value(); cx.notify(); });
     this.branchName = InputState.new({ placeholder: "Branch name" });
@@ -361,7 +360,7 @@ export class GitTab {
     if (!card && !result) { this.cardHeight = 0; return null; }
     const input = this.inputOf(card);
     const confirm = card && { text: confirmText(card, input?.value() ?? ""), yes: card.action === "push" && card.publish ? "Publish" : YES[card.action],
-      input, error: this.gate.nameError };
+      input, error: this.gate.nameError, busy: this.gate.lock.busy };
     const panel = result && { title: result.title, lines: result.lines, failed: result.kind === "failed" || result.kind === "no-answer" };
     const drawn = gitCard(t, gk, { confirm, result: panel }, {
       confirm: (cx) => this.confirm(cx),
@@ -385,7 +384,7 @@ export class GitTab {
     const rows = message ? [] : this.rows();
     const m = {
       header: headerOf(snap),
-      actions: ACTIONS.map((action) => ({ action, label: LABELS[action], reason: disabledReason(action, snap, this.gate.running) })),
+      actions: ACTIONS.map((action) => ({ action, label: LABELS[action], reason: disabledReason(action, snap, this.gate.lock.busy) })),
       between: this.card(t, gk), message, filter: this.filter, query, handle: this.list, now: Date.now(),
       matched: rows.filter((r) => r.kind === "commit").length, loaded: this.history?.commits.length ?? 0, rows,
       geo: laneGeometry(query ? 1 : Math.max(1, this.lanes?.width ?? 1)),

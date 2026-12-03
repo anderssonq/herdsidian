@@ -87,7 +87,7 @@ function writeKind(cmd, args) {
   if (sub === "switch") return "branch";
   if (sub === "stash") return args[i + 1] === "push" ? "stash" : args[i + 1] === "pop" ? "pop" : args[i + 1] === "list" ? null : "write";
   if (sub === "remote") return args.length === i + 1 ? null : "write";
-  return ["rev-parse", "status", "diff", "diff-tree", "for-each-ref", "check-ref-format", "log"].includes(sub) ? null : "write";
+  return ["rev-parse", "status", "diff", "diff-tree", "for-each-ref", "check-ref-format", "log", "ls-files"].includes(sub) ? null : "write";
 }
 
 // The kind of a read, as named in `fail`, `reject` and log.count().
