@@ -64,21 +64,22 @@ function body(t, k, gk, dk, m, on) {
     h_flex().flex_none().gap(8).items_center().text_size(11.5)
       .child(h_flex().id("git-detail-author").gap(6).items_center().min_w(0)
         .child(avatar(gk, c))
-        .child(div().truncate().child(c.author)))
-      .child(div().id("git-detail-time").flex_none().text_color(t.muted).child(ago(c.at, now))),
-    h_flex().flex_none().gap(8).items_center().text_size(11.5)
+        .child(div().min_w(0).truncate().child(c.author)))
+      .child(div().id("git-detail-time").flex_none().text_color(t.muted).child(ago(c.at, now)))
+      .child(div().flex_1())
       .child(div().id("git-detail-hash").flex_none().font_family(MONO).child(shortHash(c.hash)))
       .child(div().id("git-copy-hash").flex_none().px(7).h(20).flex().items_center().rounded(RADIUS.control).text_color(t.muted)
         .cursor_pointer().hover((s) => s.bg(k.pill).text_color(t.foreground)).on_click((_e, cx) => on.copyHash(cx)).child("Copy hash")),
-    c.parents.length > 0
-      ? h_flex().id("git-detail-parents").flex_none().gap(6).items_center().text_size(11.5)
-        .child(div().text_color(t.muted).child(c.parents.length > 1 ? "Parents" : "Parent"))
-        .children(c.parents.map((p) => div().font_family(MONO).child(shortHash(p))))
+    c.parents.length > 0 || ok
+      ? h_flex().flex_none().flex_wrap().gap(12).items_center()
+        .when(c.parents.length > 0, (el) => el.child(h_flex().id("git-detail-parents").flex_none().gap(6).items_center().text_size(11.5)
+          .child(div().text_color(t.muted).child(c.parents.length > 1 ? "Parents" : "Parent"))
+          .children(c.parents.map((p) => div().font_family(MONO).child(shortHash(p))))))
+        .when(ok, (el) => el.child(stats(t, dk, m.files.total, m.files.count)))
       : null,
     m.refs.length > 0
       ? h_flex().id("git-detail-refs").flex_none().flex_wrap().gap(4).children(m.refs.map((r) => pill(gk, r, m.slot ?? 0)))
       : null,
-    ok ? stats(t, dk, m.files.total, m.files.count) : null,
     c.parents.length > 1 ? note(t, "git-merge-note", `Merge: compared with the first parent ${shortHash(c.parents[0])}`) : null,
     filesBlock(t, k, gk, dk, m, on),
   ].filter(Boolean);

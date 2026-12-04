@@ -48,7 +48,7 @@ const EXPECTED_LAYOUT = {
               id: "agents",
               type: "block",
               content: { mod: "guide-agents" },
-              size: { weight: 1 },
+              size: { weight: 2 },
               min: 90,
             },
           ],

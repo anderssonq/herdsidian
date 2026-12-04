@@ -36,5 +36,7 @@ export function agentsOf(trees, { agents, panes, spaces, on }) {
   return out;
 }
 
+export const agentName = (agent) => agent.program?.name ?? agent.app ?? "Agent";
+
 // What the list and the bar call a worktree.
 export const nameOf = (tree) => tree.branch ?? (tree.head ? tree.head.slice(0, 7) : "detached");

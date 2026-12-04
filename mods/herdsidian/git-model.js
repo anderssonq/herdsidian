@@ -7,6 +7,9 @@ const SLOTS = 6;
 
 export const shortHash = (hash) => String(hash || "").slice(0, 7);
 
+// Two names with the same fold are one file on a volume that folds case or Unicode form (APFS).
+export const fold = (name) => name.normalize("NFD").toLowerCase();
+
 // The last folder name of a root, for a notice title.
 export const folderOf = (root) => String(root ?? "").split("/").filter(Boolean).pop() ?? "";
 

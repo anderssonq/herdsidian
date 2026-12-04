@@ -132,7 +132,10 @@ herdsidian: ~/code/acme-api
   list.
 - **Git tab.** The fourth right-sidebar tab, opened with `⇧⌘H`. It shows the repo of the
   focused pane, or the worktree you picked: the branch, the history (300 commits, then **Load more**) and the detail of
-  a commit. Buttons: **Fetch**, **Pull**, **Push**, **Branch**, **Stash** and **Pop**. Every
+  a commit. Click the branch name to switch to another branch: a remote one gets a local branch that
+  tracks it, and one that is open in another worktree shows that worktree. Uncommitted changes come
+  along; git stops if the switch would overwrite one. Buttons: **Fetch**, **Pull**, **Push**,
+  **Branch**, **Stash** and **Pop**; the one you need next is highlighted. Every
   write except Fetch first asks you to confirm in the panel, and checks the repo again before
   it runs. Pull is fast-forward only and Push never forces. Fetch, Pull and Push reach your
   remotes with your own credentials. A remote repo on Windows has no network actions in this
@@ -464,7 +467,11 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   shown, with `git` (status, branches, the log of 300 commits at a time, one commit's detail).
   Fetch, Pull and Push run `git` against your remotes with your own credentials (your SSH keys
   or credential helper); Herdsidian stores none and adds no network host. Pull is
-  fast-forward only. Push never forces. Branch, Stash and Pop change only the local repo.
+  fast-forward only. Push never forces. Branch, Stash, Pop and a branch switch change only the local repo.
+  A switch runs `git switch` with `--no-overwrite-ignore` and `--no-recurse-submodules`, so an ignored file
+  such as `.env` is never replaced and submodules stay as they are. Your repo's `post-checkout` hook runs as in a
+  terminal. A remote branch first gets its local branch with `git branch --track`; if git then refuses the
+  switch, that new branch stays and the panel says so. It needs git 2.23 or newer.
   Every write except Fetch asks you first and re-checks the repo. A remote repo on Windows has
   no network actions in this version. Network actions run with `GIT_TERMINAL_PROMPT=0`, so
   git never asks for a password. Nothing is ever reset or force-pushed, and no stash is

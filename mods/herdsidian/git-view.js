@@ -1,11 +1,10 @@
 // The Git tab of the right sidebar: the repo state, the commit graph, the detail of the selected commit, its per-file
-// diff and the six actions behind ActionGate (the one place a write runs, ADR-0009). Plan: .spec/herdsidian-git-tab-plan.md.
+// diff, the six actions and the branch switch behind ActionGate (the one place a write runs, ADR-0009). Plan: .spec/herdsidian-git-tab-plan.md.
 // main.js makes the GitTab in init (its input states and handles need init's cx) and calls left() when another tab or
 // the rail shows. `host`: { cx, selectTab, files, vault, changes, textMenu, lock }; host.cx is used in the constructor only.
 // render never awaits and never runs a command: each read starts in cx.spawn with a generation number and the repo key.
-import { div } from "gpui-kit";
 import { v_flex, InputState, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
-import { exec, readTextFile, shared, notify } from "herdr";
+import { agents, exec, panes, readTextFile, shared, spaces, notify } from "herdr";
 import { diffTokens, gitTokens, tokens } from "./tokens.js";
 import { emptyFor } from "./empty-state-view.js";
 import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
@@ -17,22 +16,24 @@ import { BINARY, firstLine, execFailed, patchBody } from "./changes.js";
 import { LOG_PAGE, logArgs, parseLog, commitFilesArgs, parseCommitFiles, commitPatchArgs } from "./git-log.js";
 import { layoutLanes, laneGeometry } from "./git-lanes.js";
 import { refsByCommit, shownRefs, refsKey, pickPill, matchCommits, headerOf, clampSplit, folderOf } from "./git-model.js";
-import { ACTIONS, LABELS, disabledReason, confirmText } from "./git-actions.js";
+import { ACTIONS, LABELS, disabledReason, confirmText, mainAction } from "./git-actions.js";
 import { readSnapshot, ActionGate } from "./git-run.js";
 import { gitGraph, gitMessage } from "./git-graph-view.js";
 import { gitDetail } from "./git-detail-view.js";
 import { gitCard } from "./git-card-view.js";
+import { BranchList } from "./git-branches-view.js";
+import { agentName, agentsOf } from "./worktrees.js";
 
 const LOADING = "Loading history…";
 const DETAIL_KEY = "git.detail";
 const DETAIL_START = 220;
 // What sits above and below the graph besides the list, the card and the detail (header, actions bar, filter, splitter),
-// so the clamp keeps the graph's 96 px. The card is measured (cardHeight).
+// so the clamp keeps the graph's 96 px. The list and the card are measured (cardHeight).
 const FIXED = 118;
 // git-filter-note ("N of M loaded commits", 11 px text and 4 px under it), drawn only while a filter is set.
 const FILTER_NOTE = 19;
 const DETAIL_CACHE = 50;
-const YES = { pull: "Pull", push: "Push", branch: "Create branch", stash: "Stash", pop: "Pop" };
+const YES = { pull: "Pull", push: "Push", branch: "Create branch", stash: "Stash", pop: "Pop", switch: "Switch" };
 
 const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("git");
 
@@ -51,6 +52,7 @@ export class GitTab {
       input.on("change", (_e, cx) => cx.notify());
       input.on("submit", (_e, cx) => this.confirm(cx));
     }
+    this.branches = new BranchList();
     this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new() };
     this.list = VirtualListScrollHandle.new();
     const stored = Number(localStorage.getItem(DETAIL_KEY));
@@ -71,8 +73,9 @@ export class GitTab {
   }
 
   // main.js: another tab or the rail shows. An open card goes (AC45); a running action does not stop. No command.
-  left() {
+  left(cx = null) {
     this.gate.drop();
+    this.branches.drop(cx);
     this.away = true;
     this.endDrag();
   }
@@ -110,6 +113,7 @@ export class GitTab {
     if (next.key !== this.key) {
       this.key = next.key; this.repo = next.repo; this.away = false;
       this.gate.drop(next.repo?.root ?? null, next.repo?.on ?? null);
+      this.branches.drop(cx);
       this.gen++; this.loading = false; this.again = false;
       this.endDrag();
       this.reset();
@@ -146,10 +150,13 @@ export class GitTab {
           if (this.snap?.error !== GONE_ROOT) this.host.changes().refresh(cx);
         }
         this.snap = snap; this.byCommit = refsByCommit(snap.error ? [] : shownRefs(snap));
-        if (snap.error) return;
+        if (snap.error) return this.branches.drop(cx);
         const refs = refsKey(snap);
         // A repo with no commit runs no log (AC12).
-        if (!snap.head) return this.setHistory([], false, refs, cx);
+        if (!snap.head) {
+          this.branches.drop(cx);
+          return this.setHistory([], false, refs, cx);
+        }
         const loaded = had?.commits.length ?? 0, same = had?.refsKey === refs;
         if (kind === "watch" && same) return;
         const append = kind === "more" && same;
@@ -218,6 +225,8 @@ export class GitTab {
   // A button: Fetch runs at once, the others only open a card (AC45). No await between press() and run().
   act(action, cx) {
     const answer = this.gate.press(action, this.snap);
+    // A card with an input takes the keyboard.
+    if (answer) this.branches.close(action === "branch" || action === "stash" ? null : cx);
     if (answer === "run") this.finish(this.gate.run(), cx);
     if (answer === "card") {
       this.branchName.set_value(""); this.stashMessage.set_value("");
@@ -225,6 +234,43 @@ export class GitTab {
       if (action === "stash") this.stashMessage.focus();
     }
     cx.notify();
+  }
+
+  // The branch line. The list and a card are never open together.
+  toggleBranches(cx) {
+    if (this.branches.open) this.branches.close(cx);
+    else if (this.repo && this.snap?.head && !this.openDiff()) {
+      this.gate.cancel();
+      this.branches.show();
+    }
+    cx.notify();
+  }
+
+  // A row of the open list: the confirm card, or for a branch of another worktree that worktree. A row kept from a closed
+  // list and the second click of a double click do nothing.
+  pickBranch(target, e, cx) {
+    if (!this.branches.open || !this.repo || !shownNow() || e?.click_count > 1) return;
+    if (target.worktree) {
+      if (this.gate.lock.busy || !this.listed(target.worktree)) return;
+      this.branches.close(cx);
+      this.host.worktrees.pick(target.worktree, cx);
+    } else if (this.gate.press("switch", this.snap, target)) this.branches.close(cx);
+    cx.notify();
+  }
+
+  listed(path) {
+    return Boolean(this.host.worktrees?.trees.some((tree) => tree.path === path));
+  }
+
+  // Who is at work in the folder a switch changes, or null. The deepest worktree wins, so the whole list is needed.
+  agentNote(card) {
+    if (card.action !== "switch") return null;
+    const trees = this.host.worktrees?.trees ?? [], all = trees.some((tree) => tree.path === card.root) ? trees : [...trees, { path: card.root }];
+    const here = agentsOf(all, { agents: agents(), panes: panes(), spaces: spaces(), on: card.on }).get(card.root) ?? [];
+    const busy = here.filter((agent) => agent.status === "working" || agent.status === "blocked");
+    if (!busy.length) return null;
+    return busy.length === 1 ? `${agentName(busy[0])} is working in this folder; its files will change.`
+      : `${busy.length} agents are working in this folder; their files will change.`;
   }
 
   inputOf(card) {
@@ -272,6 +318,8 @@ export class GitTab {
             level: outcome.kind === "done" ? "success" : outcome.kind === "stale" ? "warning" : "error" });
         }
         if (!here && this.gate.result === outcome) this.gate.dismiss();
+        // The worktree bar names the branch too.
+        if (outcome.action === "switch") { this.host.changes().refresh(cx); this.host.worktrees?.refresh(cx); }
         if (here && shown) this.load("full", cx);
       } finally {
         this.tasks.delete(task);
@@ -287,6 +335,7 @@ export class GitTab {
     const commit = this.commitOf(this.selected), files = commit ? this.details.get(commit.hash)?.files : null;
     const file = files?.find((f) => f.path === path);
     if (!file) return;
+    this.branches.close(cx);
     const gen = ++this.diffGen, { root, on } = this.repo;
     // Back to the file drawn: a commit never changes, so its patch is not read again.
     if (this.diff?.commit === commit && this.diff.file.path === path) { this.pending = null; return cx.notify(); }
@@ -373,22 +422,34 @@ export class GitTab {
     return [...wip, ...commits, ...(h.more ? [{ key: "more", kind: "more" }] : [])];
   }
 
+  // The branch list, or the confirm card and the result, under the actions; null when there is none.
+  // Measured, so the clamp leaves the graph its 96 px under them (AC37).
+  between(t, gk) {
+    const part = this.branches.open ? this.branchList(t) : this.card(t, gk);
+    if (!part) { this.cardHeight = 0; return null; }
+    return v_flex().id("git-between").flex_none().on_size_change((size, cx) => this.cardSized(size, cx)).child(part);
+  }
+
+  branchList(t) {
+    return this.branches.render(t, { snap: this.snap, reason: disabledReason("switch", this.snap, this.gate.lock.busy),
+      room: this.size ? this.size.height - FIXED : null, now: Date.now() },
+    { pick: (target, e, cx) => this.pickBranch(target, e, cx), canShow: (path) => this.listed(path) });
+  }
+
   card(t, gk) {
     // R14: a result of another repo or machine is never drawn (its notice was sent).
     const card = this.gate.card, result = this.gate.result && this.here(this.gate.result) ? this.gate.result : null;
-    if (!card && !result) { this.cardHeight = 0; return null; }
+    if (!card && !result) return null;
     const input = this.inputOf(card);
     const confirm = card && { text: confirmText(card, input?.value() ?? ""), yes: card.action === "push" && card.publish ? "Publish" : YES[card.action],
-      input, error: this.gate.nameError, busy: this.gate.lock.busy };
+      note: this.agentNote(card), input, error: this.gate.nameError, busy: this.gate.lock.busy };
     const panel = result && { title: result.title, lines: result.lines, failed: result.kind === "failed" || result.kind === "no-answer" };
-    const drawn = gitCard(t, gk, { confirm, result: panel }, {
+    return gitCard(t, gk, { confirm, result: panel }, {
       confirm: (cx) => this.confirm(cx),
       cancel: (cx) => { this.gate.cancel(); cx.notify(); },
       copy: (cx) => { if (this.gate.result) cx.write_to_clipboard(this.gate.result.full); },
       close: (cx) => { this.gate.dismiss(); cx.notify(); },
     });
-    // Measured, so the clamp leaves the graph its 96 px under the card (AC37).
-    return div().id("git-between").flex_none().on_size_change((size, cx) => this.cardSized(size, cx)).child(drawn);
   }
 
   cardSized({ height }, cx) {
@@ -399,16 +460,18 @@ export class GitTab {
   }
 
   graph(t, gk, message) {
-    const snap = this.snap, query = this.query.trim();
+    const snap = this.snap, query = this.query.trim(), main = mainAction(snap);
     const rows = message ? [] : this.rows();
     const m = {
-      header: headerOf(snap),
-      actions: ACTIONS.map((action) => ({ action, label: LABELS[action], reason: disabledReason(action, snap, this.gate.lock.busy) })),
-      between: this.card(t, gk), message, filter: this.filter, query, handle: this.list, now: Date.now(),
+      header: headerOf(snap), canSwitch: Boolean(snap.head), listOpen: this.branches.open,
+      actions: ACTIONS.map((action) => ({ action, label: LABELS[action], reason: disabledReason(action, snap, this.gate.lock.busy),
+        main: action === main, count: { pull: snap.behind, push: snap.ahead }[action] ?? 0 })),
+      between: this.between(t, gk), message, filter: this.filter, query, handle: this.list, now: Date.now(),
       matched: rows.filter((r) => r.kind === "commit").length, loaded: this.history?.commits.length ?? 0, rows,
       geo: laneGeometry(query ? 1 : Math.max(1, this.lanes?.width ?? 1)),
     };
-    return gitGraph(t, gk, m, { act: (action, cx) => this.act(action, cx), item: (key, cx) => this.item(key, cx) });
+    return gitGraph(t, gk, m, { act: (action, cx) => this.act(action, cx), item: (key, cx) => this.item(key, cx),
+      branches: (cx) => this.toggleBranches(cx) });
   }
 
   detail(t, gk) {

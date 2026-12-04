@@ -18,7 +18,7 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
 
 1. **Sidebar**, 248 px (min 44, max 480, not resizable): a 52 px `brand`
    block (`herdsidian-chrome`, `window_drag`), `guide-spaces` and
-   `guide-agents` stacked with equal weight (min 90 each), and an 80 px
+   `guide-agents` stacked with weights 1 and 2 (min 90 each), and an 80 px
    `sidebar-footer` block (`herdsidian-chrome` with `props: { footer: true }`).
    `herdsidian-chrome` is a clone of Herdr's `workspace-chrome`. The header
    shows the app icon (18 px, `image()`, gap 7, then the name "Herdsidian" in
@@ -179,9 +179,11 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      only with two or more worktrees and Files, Changes or Git shown. Branch icon, branch, folder or
      "following the pane", "N changed" with a 6 px dot, chevron. Picked: `selectTokens` fill and text,
      and a button that follows the pane again. The list opens inline, 6 rows of 28 px, then it scrolls.
-   - **Git tab**: the repo shown (the focused pane's, or the picked worktree). Branch header, the history (300 commits per page,
-     **Load more**), a commit's detail and diff, and the buttons Fetch, Pull, Push, Branch,
-     Stash and Pop. Every write but Fetch asks in a confirm inside the panel and re-checks
+   - **Git tab**: the repo shown (the focused pane's, or the picked worktree). The branch line opens
+     the branch list inline (filter, 9 rows of 26 px, then it scrolls; 50 rows at most). Then the history (300 commits per page,
+     **Load more**), a commit's detail and diff, and one 44 px row of buttons, icon over name: Fetch, Pull, Push, Branch,
+     Stash and Pop. The next one needed (Pull when behind, Push when ahead or not published, else Fetch)
+     has its count and the `selectTokens` fill. Every write but Fetch asks in a confirm inside the panel and re-checks
      the repo before it runs. Pull is fast-forward only; Push never forces. A remote repo on
      Windows has no network actions in v1. See the `herdsidian` disclosure.
    - **Settings** are in ⌘K → Settings, not in the sidebar: **Theme** (four family rows,
@@ -574,7 +576,7 @@ Look (layout root):
     (the graph lane layout), `git-model.js` (the view model) and `git-actions.js` (the
     command builders, the disabled reasons, the confirm texts and the result text).
     `git-run.js` (the snapshot read and `ActionGate`, the one place a write runs). `git-graph-view.js`, `git-detail-view.js` and `git-card-view.js`
-    draw the graph, the commit detail and the confirm card; `git-view.js` holds the tab.
+    draw the graph, the commit detail and the confirm card, and `git-branches-view.js` the branch list; `git-view.js` holds the tab.
     `git-lock.js` is the write lock, shared by `ActionGate` and `ChangesGate`.
   - The Changes actions (Stage, Unstage, Discard), files kept pure: `changes-actions.js` (the
     row states, the command builders, the disabled reasons and the texts) and `changes-gate.js`
@@ -784,7 +786,8 @@ Look (layout root):
   commits per page) and one commit's files and patch. Writes: Fetch, Pull and Push reach the
   person's remotes with their own credentials (their SSH keys or credential helper); Herdsidian
   reads and stores no credential and adds no new network host. Pull is fast-forward only and
-  Push never forces. Branch, Stash and Pop change only the local repo. Every write but Fetch
+  Push never forces. Branch, Stash, Pop and a branch switch (`git switch --no-overwrite-ignore --no-recurse-submodules`, after
+  `git branch --track` for a remote branch; never forced; the repo's `post-checkout` hook runs) change only the local repo. Every write but Fetch
   asks in the panel and re-checks the repo first. A remote repo on Windows has no network
   actions in v1. Network actions run with `GIT_TERMINAL_PROMPT=0` (no password prompt).
   Nothing is ever reset or force-pushed, and no stash is dropped except the one a successful

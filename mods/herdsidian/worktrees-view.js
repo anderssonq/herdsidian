@@ -5,7 +5,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, focused, panes, run, spaces, theme } from "herdr";
 import { RADIUS, diffTokens, selectTokens, tokens } from "./tokens.js";
 import { folderOf } from "./git-model.js";
-import { agentsOf, nameOf } from "./worktrees.js";
+import { agentName, agentsOf, nameOf } from "./worktrees.js";
 
 const ROW = 28;
 const ROWS_SHOWN = 6;
@@ -17,6 +17,11 @@ const icon = (path, color) => svg(path).size(12).flex_none().text_color(color);
 // The mark of a worktree that changed; the Changes tab segment draws it too.
 export const activityDot = (id, t) => div().id(id).size(DOT).flex_none().rounded(DOT / 2).bg(selectTokens(t).bar);
 
+// The keyboard goes back to the pane it came from, unless another one has it by now. Spawned, because render calls this too.
+export const paneBack = (back, cx) => {
+  if (back) cx.spawn(async () => { if ((focused()?.pane ?? back) === back) run("pane.focus", { pane: back }); });
+};
+
 export class WorktreeBar {
   constructor(watch, cx) {
     this.watch = watch;
@@ -25,12 +30,10 @@ export class WorktreeBar {
     this.back = null; // the pane that had the keyboard when the list opened
   }
 
-  // The keyboard goes back to the pane it came from, unless another one has it by now. Spawned, because render calls this too.
   close(cx) {
     if (!this.open) return;
     this.open = false;
-    const back = this.back;
-    if (back) cx.spawn(async () => { if ((focused()?.pane ?? back) === back) run("pane.focus", { pane: back }); });
+    paneBack(this.back, cx);
   }
 
   toggle(cx) {
@@ -107,7 +110,7 @@ export class WorktreeBar {
   tree(t, k, sk, tree, selected, inside) {
     const soft = selected ? sk.text : t.muted, first = inside[0], dk = diffTokens(t);
     const active = tree.active && tree.path !== this.watch.shown();
-    const who = first && `${first.program?.name ?? first.app ?? "Agent"}${first.status === "working" ? ", working" : ""}${inside.length > 1 ? ` +${inside.length - 1}` : ""}`;
+    const who = first && `${agentName(first)}${first.status === "working" ? ", working" : ""}${inside.length > 1 ? ` +${inside.length - 1}` : ""}`;
     return this.row(k, sk, `worktree-row-${tree.path}`, selected, tree.path).tooltip(tree.path)
       .child(active ? activityDot(`worktree-dot-${tree.path}`, t) : div().w(DOT).flex_none())
       .child(div().min_w(0).truncate().text_color(selected ? sk.text : t.foreground).child(nameOf(tree)))

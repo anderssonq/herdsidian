@@ -1108,7 +1108,7 @@ export default class Notes extends View {
     this.sampleSnap();
     const { can, on } = full();
     // The Git tab in neither section: its card goes and its next show reloads (AC17, AC45, AC28). No command runs.
-    if (!shown.includes("git") || rail) this.gitTab?.left();
+    if (!shown.includes("git") || rail) this.gitTab?.left(cx);
     // The same for Changes: an open Discard card goes when the tab is not shown.
     if (!shown.includes("changes") || rail) this.changesTab?.left();
     // The name prompt lives in the Notes tab: it closes when Notes is not shown (no cx here: render may not notify).

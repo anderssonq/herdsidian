@@ -57,22 +57,25 @@ export function parseStatus2(stdout) {
 }
 
 const REFS_FORMAT = "%(refname)%00%(objectname)%00%(*objectname)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(HEAD)";
-export const refsArgs = (root) => [...QUIET, "-C", root, "for-each-ref", `--format=${REFS_FORMAT}`, "refs/heads", "refs/remotes", "refs/tags"];
+// `old`: for a git before 2.23, which has no worktreepath (and no `git switch`).
+export const refsArgs = (root, old = false) => [...QUIET, "-C", root, "for-each-ref", `--format=${REFS_FORMAT}${old ? "" : "%00%(worktreepath)%00%(committerdate:unix)"}`, "refs/heads", "refs/remotes", "refs/tags"];
 
 const REF_KINDS = [["refs/heads/", "local"], ["refs/remotes/", "remote"], ["refs/tags/", "tag"]];
 
-// Ref = { full, name, kind, sha, current }. An annotated tag gives its commit (the peeled object); a symref (origin/HEAD) is dropped.
+// Ref = { full, name, kind, sha, current }, plus `worktree` (the folder of another worktree that has the branch) and `at` (the
+// commit's date in ms) when git gives them. An annotated tag gives its commit (the peeled object); a symref (origin/HEAD) is dropped.
 export function parseRefs(stdout) {
   const refs = [];
   let upstream = null;
   for (const line of stdout.split("\n")) {
     if (!line) continue;
-    const [full, object, peeled, symref, remote, ref, head] = line.split("\0");
+    const [full, object, peeled, symref, remote, ref, head, worktree, date] = line.split("\0");
     if (symref) continue;
     const found = REF_KINDS.find(([prefix]) => full.startsWith(prefix));
     if (!found) continue;
     const current = head === "*";
-    refs.push({ full, name: full.slice(found[0].length), kind: found[1], sha: peeled || object, current });
+    refs.push({ full, name: full.slice(found[0].length), kind: found[1], sha: peeled || object, current,
+      ...(worktree && !current ? { worktree } : {}), ...(/^\d+$/.test(date ?? "") ? { at: Number(date) * 1000 } : {}) });
     if (current && remote) upstream = { remote, ref };
   }
   return { refs, upstream };
