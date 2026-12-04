@@ -10,7 +10,7 @@ import { emptyFor } from "./empty-state-view.js";
 import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, shownTabs } from "./sidebar.js";
 import { DiffPane } from "./diff-pane.js";
-import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
+import { diffView, diffMenuOn, paneParts, selectKey, toTop, zoomOf } from "./diff-view.js";
 import { neighbors, diffKey } from "./diff.js";
 import { BINARY, firstLine, execFailed, patchBody } from "./changes.js";
 import { LOG_PAGE, logArgs, parseLog, commitFilesArgs, parseCommitFiles, commitPatchArgs } from "./git-log.js";
@@ -53,7 +53,7 @@ export class GitTab {
       input.on("submit", (_e, cx) => this.confirm(cx));
     }
     this.branches = new BranchList();
-    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new() };
+    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new(), lines: VirtualListScrollHandle.new() };
     this.list = VirtualListScrollHandle.new();
     const stored = Number(localStorage.getItem(DETAIL_KEY));
     this.detailHeight = Number.isFinite(stored) && stored > 0 ? stored : DETAIL_START;
@@ -70,12 +70,14 @@ export class GitTab {
   reset() {
     this.snap = null; this.byCommit = new Map(); this.history = null; this.lanes = null; this.byHash = new Map(); this.logError = null;
     this.selected = null; this.details = new Map(); this.reading = new Set(); this.diff = null; this.pending = null; this.diffGen = (this.diffGen ?? 0) + 1;
+    this.pane.drop();
   }
 
   // main.js: another tab or the rail shows. An open card goes (AC45); a running action does not stop. No command.
   left(cx = null) {
     this.gate.drop();
     this.branches.drop(cx);
+    this.pane.drop();
     this.away = true;
     this.endDrag();
   }
@@ -355,6 +357,7 @@ export class GitTab {
     const { commit, file } = this.pending;
     this.pending = null;
     this.diff = { commit, file, body, rows: null };
+    toTop(this.handles.lines);
     const index = files.indexOf(file);
     if (index >= 0) this.handles.tabs?.scroll_to_item?.(index);
   }
@@ -362,6 +365,7 @@ export class GitTab {
   // Back and Esc: the graph again, scrolled to the selected commit.
   closeDiff() {
     this.diff = null; this.pending = null; this.diffGen++;
+    this.pane.drop();
     const index = this.rows().findIndex((r) => r.key === this.selected);
     if (index >= 0) this.list.scroll_to_item(index);
   }
@@ -378,6 +382,7 @@ export class GitTab {
 
   keyDown(e, cx) {
     if (!this.repo || !this.openDiff()) return; // a kept diff handler after the diff closed or the repo changed
+    if (selectKey(this.pane, e, cx)) return;
     const n = neighbors(this.diffFiles(), this.openDiff().file.path);
     const act = diffKey(e.keystroke, {
       prev: () => n.prev && this.openFile(n.prev, cx),
@@ -503,7 +508,7 @@ export class GitTab {
     const loading = this.pending && this.pending.file.path !== this.diff?.file.path;
     const open = loading ? this.pending : this.diff, files = this.diffFiles();
     const { index, prev, next } = neighbors(files, open.file.path);
-    const parts = paneParts(t, this.pane, open, loading);
+    const parts = paneParts(t, this.pane, open, loading, this.handles.lines);
     // No "Open in Files" in a commit: the file may not be in the work tree any more, so diffView needs no openFiles.
     const m = { ...parts.m, file: open.file, files, index, prev, next, handles: this.handles, hideOpenFiles: true, backTip: "Back to the commit" };
     return diffView(t, diffTokens(t), m, {

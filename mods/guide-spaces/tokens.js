@@ -215,6 +215,22 @@ export function selectTokens(t) {
   };
 }
 
+// Selected characters of a diff. `fill` sits on the line tint: the accent from 30 % up in 2 % steps until over each kind of
+// row it is deltaE 5 (CIE76) from the row and from its word tint, on every code surface. `text` is the foreground pushed
+// toward black or white until it has 4.5:1 on all of them.
+export function textSelectTokens(t) {
+  const dk = diffTokens(t);
+  const rows = sidebarsOf(t).map((s) => (dk.well ? over(dk.well, s) : s)).flatMap((code) => {
+    const add = over(dk.addLine, code), del = over(dk.delLine, code);
+    return [{ row: code, near: [code] }, { row: add, near: [add, over(dk.addWord, add)] }, { row: del, near: [del, over(dk.delWord, del)] }];
+  });
+  const far = (fill) => rows.every(({ row, near }) => near.every((color) => deltaE(over(fill, row), color) >= 5));
+  let percent = 30;
+  while (percent < 60 && !far(alpha(t.accent, percent / 100))) percent += 2;
+  const fill = alpha(t.accent, percent / 100);
+  return { fill, text: pushOn(t, rows.map((r) => r.row), t.foreground, 4.5, (row) => over(fill, row)) };
+}
+
 // Git tab colors (Decision 7). Six lanes in the order ansi4, ansi2, ansi5, ansi3, ansi6, ansi1. `line` and
 // `pillText` are the lane color pushed toward black (light theme) or white (dark theme) in 0.05 steps until
 // they reach 3:1 and 4.5:1 on every sidebar surface (glass off: the opaque glass sheet; glass on: the glass

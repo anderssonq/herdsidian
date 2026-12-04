@@ -171,8 +171,15 @@ export function splitRows(hunks) {
   return rows;
 }
 
-// The number column follows the widest line number of the shown rows; two digits at least.
+// The number column follows the widest line number of the shown rows; two digits at least. Kept per rows array: they are
+// built once and never changed, and a drag redraws often.
+const widths = new WeakMap();
 export function numWidth(rows) {
+  if (!widths.has(rows)) widths.set(rows, measure(rows));
+  return widths.get(rows);
+}
+
+function measure(rows) {
   let widest = 2;
   const see = (n) => { if (n !== null && n !== undefined) widest = Math.max(widest, String(n).length); };
   for (const r of rows) {
@@ -206,15 +213,15 @@ export const wrapCols = (cellWidth) => (Number.isFinite(cellWidth) ? Math.max(1,
 // The code cell width of `mode` in a code area of `width` px: the area less the gutter, halved in split around the 1 px line.
 export const cellWidth = (width, rows, mode) => (mode === "split" ? (width - 1) / 2 : width) - gutter(rows, mode);
 
-// The cells one code point takes: a tab TAB_COLS (assumed; the host's tab width is not checked live), an East Asian
+// The cells one code point takes: a tab TAB_COLS (the view draws it as that many spaces), an East Asian
 // wide character or an emoji 2, anything else 1. Symbol blocks are counted wide as a whole: too many cells only wraps
 // earlier. Every WIDE range is at U+1100 or above, which the fast path of chunks relies on.
 // Limit: the cut is per code point, so it can fall inside a grapheme (a skin tone, a flag, a combining mark).
 const TAB_COLS = 4;
 const WIDE = /[\u1100-\u115f\u231a-\u231b\u23e9-\u23f3\u25fd-\u25fe\u2600-\u27bf\u2b1b-\u2b1c\u2b50\u2b55\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1b000}-\u{1b16f}\u{1f000}-\u{1faff}\u{20000}-\u{3fffd}]/u;
-const colsOf = (ch) => (ch === "\t" ? TAB_COLS : WIDE.test(ch) ? 2 : 1);
+export const cellCols = (ch) => (ch === "\t" ? TAB_COLS : WIDE.test(ch) ? 2 : 1);
 
-// The pieces of `text` that take at most `cols` cells (colsOf), each with the part of `word` it holds ([start, end)
+// The pieces of `text` that take at most `cols` cells (cellCols), each with the part of `word` it holds ([start, end)
 // in UTF-16 units, or null). A cut never splits a code point; a piece holds at least one.
 function chunks(text, word, cols) {
   // Fast path: no tab and nothing at U+1100 or above, so one UTF-16 unit is one cell.
@@ -223,7 +230,7 @@ function chunks(text, word, cols) {
   let used = 0;
   let i = 0;
   for (const ch of text) {
-    const w = colsOf(ch);
+    const w = cellCols(ch);
     if (used > 0 && used + w > cols) { ends.push(i); used = 0; }
     used += w;
     i += ch.length;
@@ -245,7 +252,7 @@ function cellPieces(cell, cols) {
   return chunks(cell.text, cell.word, cols).map((c, i) => (i === 0 ? { ...cell, ...c } : { kind: cell.kind, no: null, cont: true, ...c }));
 }
 
-// AC31: a line wider than `cols` cells goes on as more rows of the same height, cut at `cols` cells (colsOf). The next rows have
+// AC31: a line wider than `cols` cells goes on as more rows of the same height, cut at `cols` cells (cellCols). The next rows have
 // no numbers and no sign (cont). In split, a pair takes as many rows as its longer side; the shorter side goes on with
 // an empty cell of its own kind. Hunk titles and notes are not cut. Rows that fit are returned as they are.
 export function wrapRows(rows, mode, cols) {

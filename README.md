@@ -126,7 +126,9 @@ herdsidian: ~/code/acme-api
   width the view is split (old and new side by side); below that it is unified. Added lines
   use the theme's green and removed lines its red, with the changed words marked. File tabs
   under the sub-header switch between files. After a click in the diff: `]` next file, `[`
-  previous file, `s` switch Split and Unified, `Esc` back to the list.
+  previous file, `s` switch Split and Unified, `Esc` back to the list. Drag over the code to
+  select it (in split, on the side where you start); a double click selects a word and a triple
+  click a line. `⌘C` copies it and a right-click sends it to the focused agent; `Esc` clears the selection first. The same works in a commit's diff in Git.
 - **Changes side by side.** In full width the Changes tab keeps the file list on the left and
   shows the diff on the right. Click a file to change the diff; `[` and `]` move through the
   list.
@@ -277,7 +279,8 @@ Then bind a key in `keys.json`, for example
 | `⇥` | In the palette: preview the selected note |
 | `↑` / `↓` | In the palette: move the selection |
 | `Esc` | Close the palette |
-| `[` / `]` / `s` / `Esc` | In a Changes diff or a Git commit diff, after a click in it (Changes side by side: a click on the file's row is enough): previous / next file, switch Split and Unified, back to the list (Changes in full width: closes the diff; Git: back to the history) |
+| `[` / `]` / `s` / `Esc` | In a Changes diff or a Git commit diff, after a click in it (Changes side by side: a click on the file's row is enough): previous / next file, switch Split and Unified, back to the list (Changes in full width: closes the diff; Git: back to the history). With code selected, `Esc` clears the selection first |
+| `⌘C` | In a diff with code selected: copy it (`Ctrl+C` on Linux and Windows) |
 | `⌘E` / `⌘S` | In a note: switch Read and Edit / save |
 | `⌘/` | Herdr's list of every shortcut (`app.help`) |
 | `⌃1` … `⌃9` | Go to space 1–9 |

@@ -572,6 +572,8 @@ Look (layout root):
     The diff is split from 520 px of sidebar width, unified below; its colors come from
     `diffTokens` in `lib/tokens.js` (theme red and green, no syntax colors). Keys `[`, `]`,
     `s` and `Esc` work after a click in the diff.
+  - The text selection of a diff: `diff-select.js` (pure: the drag by character, the copy and send texts), kept in `DiffPane`;
+    `diff-view.js` has the pointer handlers on `diff-code` and the keys, and measures the width of a character with hidden rulers. Colors: `textSelectTokens`.
   - The Git tab, files kept pure: `git-log.js` (argument builders and parsers), `git-lanes.js`
     (the graph lane layout), `git-model.js` (the view model) and `git-actions.js` (the
     command builders, the disabled reasons, the confirm texts and the result text).
