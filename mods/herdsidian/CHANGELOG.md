@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0
+
+### New
+- **Switch branches in the Git tab.** Click the branch name to find a local or remote branch, then confirm. Your uncommitted changes come along, and git stops if the switch would overwrite one. The confirm names an agent that is working in that folder.
+- A branch that is open in another worktree takes you to that worktree.
+
+### Changed
+- The Git button you need next (Fetch, Pull or Push) is highlighted and shows its count. The dots on the buttons are gone; the tooltip says which ones ask first.
+- A commit's details take less room, so more of its files fit.
+- In the left sidebar, Agents gets twice the height of Spaces.
+
 ## 1.9.0
 
 ### New

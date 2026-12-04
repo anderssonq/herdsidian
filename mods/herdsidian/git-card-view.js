@@ -28,6 +28,7 @@ function confirm(t, k, gk, c, on, p) {
   const note = gk.noteText ?? t.muted;
   return panel(k, `${p}-confirm`)
     .child(div().id(`${p}-confirm-text`).text_size(12).text_color(t.foreground).child(c.text))
+    .when(Boolean(c.note), (el) => el.child(div().id(`${p}-confirm-note`).text_size(12).font_semibold().text_color(t.foreground).child(c.note)))
     .when(Boolean(c.input), (el) => el.child(h_flex().id(`${p}-confirm-input`).h(28).px(8).items_center().rounded(RADIUS.control).bg(t.raised)
       .child(Input.new(c.input).flex_1().text_size(12).text_color(t.foreground))))
     .when(Boolean(c.error), (el) => el.child(div().id(`${p}-confirm-error`).text_size(11.5).text_color(gk.errorText).child(c.error)))
@@ -49,6 +50,7 @@ function result(t, k, gk, r, on, p) {
 
 // -> Element: the confirm card (when `m.confirm`) and the result panel (when `m.result`), one under the other.
 //   m.confirm: { text: confirmText(...), yes: the button label ("Pull", "Publish", "Create branch"...), input: InputState | null (Branch and Stash),
+//                note: string | null (a warning line under the text),
 //                error: string | null (Branch: "Not a valid branch name"),
 //                busy: the lock's holder { action } or null; set = the confirm button is disabled with "<Action> is running" }
 //   m.result: { title: "Pull done", lines: string[], failed: boolean (error color and the Copy button) }

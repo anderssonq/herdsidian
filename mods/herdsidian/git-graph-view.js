@@ -4,7 +4,7 @@
 // No `herdr` import: its `window` shadows the gpui global, so lane strokes go through globalThis.window.
 import { PathBuilder, div, svg } from "gpui-kit";
 import { h_flex, v_flex, v_virtual_list, Scrollbar, Input } from "gpui-base";
-import { RADIUS, tokens, diffTokens } from "./tokens.js";
+import { RADIUS, tokens, diffTokens, selectTokens } from "./tokens.js";
 import { ago } from "./diff.js";
 import { GRAPH_ROW, NODE, NODE_DOT, laneX, laneSegments } from "./git-lanes.js";
 import { initialsOf, authorSlot } from "./git-model.js";
@@ -12,7 +12,6 @@ import { initialsOf, authorSlot } from "./git-model.js";
 const MINUS = "−";
 const STROKE = 1.5;
 const TAG_LANE = 3; // tags always use ansi3
-const ASK_DOT = 5; // the "asks first" dot on a write button
 const ICONS = {
   fetch: "mods/herdsidian/fetch.svg",
   pull: "mods/herdsidian/arrow-down.svg",
@@ -94,7 +93,7 @@ const moreRow = (t) => h_flex().w_full().h(24).flex_none().items_center().justif
 
 function header(t, m) {
   const h = m.header;
-  return h_flex().id("git-header").flex_none().h(28).px(12).gap(8).items_center().text_size(12).text_color(t.foreground)
+  return h_flex().id("git-header").min_w(0).h(28).pl(8).gap(8).items_center().text_size(12).text_color(t.foreground)
     .child(svg(ICONS.branch).size(13).flex_none().text_color(t.muted))
     .child(div().id("git-branch").min_w(0).truncate().font_semibold().child(h.label))
     .when(h.ahead > 0, (el) => el.child(div().id("git-ahead").flex_none().text_size(11).child(`↑${h.ahead}`)))
@@ -102,23 +101,33 @@ function header(t, m) {
     .when(h.noUpstream, (el) => el.child(div().id("git-no-upstream").flex_none().text_size(11).text_color(t.muted).child("No upstream")));
 }
 
-// One of the six buttons. Disabled: every color t.muted, no hover, no click, the reason as tooltip (R11).
-function actionButton(t, k, a, on) {
-  const enabled = !a.reason;
-  const dot = div().id(`git-asks-${a.action}`).absolute().top(0).right(0).size(ASK_DOT).rounded(ASK_DOT / 2).bg(enabled ? t.accent : t.muted);
-  const icon = div().relative().size(16).flex_none().flex().items_center().justify_center()
-    .child(svg(ICONS[a.action]).size(14))
-    .when(a.action !== "fetch", (el) => el.child(dot));
-  return v_flex().id(`git-act-${a.action}`).flex_1().min_w(0).h(44).items_center().justify_center().gap(3).rounded(RADIUS.control).text_size(10.5)
-    .text_color(enabled ? t.foreground : t.muted)
-    .tooltip(enabled ? (a.action === "fetch" ? "Fetch all remotes" : `${a.label}: asks first`) : a.reason)
-    .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(k.pill)).on_click((_e, cx) => on.act(a.action, cx)))
-    .child(icon)
-    .child(a.label);
+// The branch line: a click opens the branch list. With no commit there is no branch to go to, so no click.
+function branchLine(t, k, m, on) {
+  return h_flex().id("git-branch-toggle").flex_none().h(28).mx(4).pr(8).gap(6).items_center().rounded(RADIUS.control)
+    .when(Boolean(m.canSwitch), (el) => el.cursor_pointer().tooltip("Switch branch").when(Boolean(m.listOpen), (e) => e.bg(k.pill))
+      .hover((s) => s.bg(k.pill)).on_click((_e, cx) => on.branches(cx)))
+    .child(header(t, m))
+    .when(Boolean(m.canSwitch), (el) => el.child(svg(`mods/files/chevron-${m.listOpen ? "down" : "right"}.svg`).size(10).flex_none().text_color(t.muted)));
 }
 
-const actionsBar = (t, k, m, on) =>
-  h_flex().id("git-actions").flex_none().px(8).pb(6).gap(4).children(m.actions.map((a) => actionButton(t, k, a, on)));
+// One of the six buttons: icon over name. The main one has a fill and its count. Disabled: every color t.muted, no hover,
+// no click, the reason as tooltip (R11).
+function actionButton(t, k, sk, a, on) {
+  const enabled = !a.reason, main = Boolean(a.main), name = main && a.count > 0 ? `${a.label} ${a.count}` : a.label;
+  return v_flex().id(`git-act-${a.action}`).flex_1().min_w(0).h(44).items_center().justify_center().gap(3).rounded(RADIUS.control).text_size(10.5)
+    .text_color(!enabled ? t.muted : main ? sk.text : t.foreground)
+    .when(main, (el) => el.bg(enabled ? sk.fill : k.pill).font_medium())
+    .tooltip(enabled ? (a.action === "fetch" ? "Fetch all remotes" : `${name}: asks first`) : a.reason)
+    .when(enabled, (el) => el.cursor_pointer().on_click((_e, cx) => on.act(a.action, cx)))
+    .when(enabled && !main, (el) => el.hover((s) => s.bg(k.pill)))
+    .child(svg(ICONS[a.action]).size(14).flex_none())
+    .child(div().max_w_full().truncate().child(name));
+}
+
+function actionsBar(t, k, m, on) {
+  const sk = selectTokens(t);
+  return h_flex().id("git-actions").flex_none().px(8).pb(6).gap(4).children(m.actions.map((a) => actionButton(t, k, sk, a, on)));
+}
 
 function filter(t, k, m) {
   const note = String(m.query ?? "").trim() ?div().id("git-filter-note").flex_none().px(12).pb(4).text_size(11).text_color(t.muted).child(`${m.matched} of ${m.loaded} loaded commits`) : null;
@@ -146,18 +155,19 @@ function list(t, k, gk, m, on) {
 // A state with no graph: Loading history…, No folder, a git error, No commits yet on <branch>.
 export const gitMessage = (t, text) => div().id("git-message").flex_1().min_h(0).p(12).text_size(12).text_color(t.muted).child(text);
 
-// -> Element: header, actions bar, `between` (the card and the result panel, or null), then the filter and the list, or the message.
-//   m: { header: headerOf(snap), actions: [{ action, label, reason }] in ACTIONS order (reason null = enabled, else the tooltip),
+// -> Element: branch line, actions bar, `between` (the branch list, the card and the result panel, or null), then the filter and the list, or the message.
+//   m: { header: headerOf(snap), canSwitch, listOpen (the branch list), actions: [{ action, label, reason, main, count }] in ACTIONS order (reason null = enabled, else the tooltip;
+//          main: the one with a fill and its count),
 //        between: Element | null, message: string | null (drawn in place of the filter and list),
 //        filter: InputState (made in init, with its placeholder), query, matched, loaded (the note shows only with a query),
 //        rows: [{ key: "wip", kind: "wip", count, add, del, col (HEAD's lane column, default 0) } | { key: "more", kind: "more" }
 //          | { key: hash, kind: "commit", commit, lane: LaneRow | null (no lane under a filter), pill: pickPill(...), selected }],
 //        geo: laneGeometry(width) (one lane wide under a filter), now: ms (default Date.now()), handle: VirtualListScrollHandle | undefined }
-//   on: act(action, cx) · item(key, cx)
+//   on: act(action, cx) · item(key, cx) · branches(cx) opens or closes the list
 export function gitGraph(t, gk, m, on) {
   const k = tokens(t);
   return v_flex().flex_1().min_h(0)
-    .child(header(t, m))
+    .child(branchLine(t, k, m, on))
     .child(actionsBar(t, k, m, on))
     .when(Boolean(m.between), (el) => el.child(m.between))
     .when(Boolean(m.message), (el) => el.child(gitMessage(t, m.message)))

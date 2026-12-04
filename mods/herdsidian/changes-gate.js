@@ -2,6 +2,7 @@
 // ChangesGate (press, run, open, confirm, the steps, the outcome). Pure: io = { exec, readTextFile, trash } is handed in.
 import { QUIET } from "./changes.js";
 import { dirsArgs, parseDirs, statusArgs2, OP_FILES, opOf } from "./git-log.js";
+import { fold } from "./git-model.js";
 import { WriteLock } from "./git-lock.js";
 import { classOf, reasonOf, safePath, stageSteps, unstageSteps, discardSteps, entryOf2, cardOf, sameState, blockedBy, onDiskOf,
   doneOf, failedOf, noAnswerOf, notRunOf, trashFailedOf } from "./changes-actions.js";
@@ -61,7 +62,6 @@ function listedPaths(status2Stdout) {
 }
 
 // Ruling A: on a folding volume (APFS) two names with one folded key can be one file, so a Discard could write the other.
-const fold = (s) => s.normalize("NFD").toLowerCase();
 function twinOf(row, paths) {
   const own = [row.path, row.from].filter((p) => typeof p === "string" && p !== "");
   const keys = new Set(own.map(fold));

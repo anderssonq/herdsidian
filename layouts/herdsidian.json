@@ -39,7 +39,7 @@
                 "mod": "guide-agents"
               },
               "size": {
-                "weight": 1
+                "weight": 2
               },
               "min": 90
             }
