@@ -40,6 +40,7 @@ const LAYOUT = {
   edit: ["cut", "copy", "paste", "select-all", SEP, "send", "copy-path"],
   file: ["copy", "select-all", SEP, "copy-ref", "copy-rel", "copy-path", "send"],
   diff: ["copy-line", "copy-hunk", SEP, "copy-ref", "copy-path", "open-files"],
+  "diff-selection": ["copy", "send", SEP, "copy-ref", "copy-path", "open-files"],
   image: ["copy-image-path", "reveal-image"],
   change: ["stage", "unstage", "discard", SEP, "open-files", "copy-rel", "copy-path"],
 };
@@ -179,7 +180,7 @@ export function hunkLine(hunks, at) {
   return lines.find((l) => l.kind === at.kind && (at.old === null || l.old === at.old) && (at.new === null || l.new === at.new)) ?? null;
 }
 
-const SIGN = { context: " ", add: "+", del: "-" };
+export const SIGN = { context: " ", add: "+", del: "-" };
 
 // One hunk with the file headers, as a patch. Counts come from its own lines: a capped hunk keeps fewer lines than its
 // header said. A side whose count is 0 names the line before it, as git does. A side is /dev/null when the hunk has

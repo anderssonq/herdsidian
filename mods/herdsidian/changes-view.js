@@ -6,12 +6,12 @@
 // `host`: { cx, selectTab, files, vault, changes, textMenu, lock, note } from main.js. host.cx is valid only during init: the watch uses it in its
 // constructor and nowhere else; later work uses the context each call or task is given.
 import { div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
 import { exec, readTextFile, watchFolder, shared, setShared, notify, layout } from "herdr";
 import { RADIUS, tokens, diffTokens, changeTokens, selectTokens } from "./tokens.js";
 import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, shownTabs, fullState } from "./sidebar.js";
-import { diffView, diffMenuOn, paneParts, zoomOf } from "./diff-view.js";
+import { diffView, diffMenuOn, paneParts, selectKey, toTop, zoomOf } from "./diff-view.js";
 import { DiffPane } from "./diff-pane.js";
 import { emptyFor, cleanState } from "./empty-state-view.js";
 import { badgeOf, splitPath, maxChange, sizeBar, neighbors, diffKey } from "./diff.js";
@@ -58,9 +58,10 @@ export class ChangesWatch {
     this.dataKey = null; // the location the data was read for; `key` is the one last asked for
     this.asking = null; // the data needOp reads the operation for
     this.dir = null; // the folder the last applied read checked (the empty state names it)
-    // The diff's focus and tabs scroll handles, and the scroll handle of the list in two columns: made here because init is
+    // The diff's focus, tabs and lines scroll handles, and the scroll handle of the list in two columns: made here because init is
     // the one place both kinds are known to work (P0-a, F1).
-    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new(), list: ScrollHandle.new() };
+    this.handles = { focus: host.cx.focus_handle(), tabs: ScrollHandle.new(), list: ScrollHandle.new(),
+      lines: VirtualListScrollHandle.new() };
     this.refresh(host.cx);
     // The 10 s timer is the fallback: it reads only when no local folder watch works (a remote repo, or the watch failed).
     host.cx.timer.every(10000, (cx) => { if (!this.watched) this.refresh(cx); });
@@ -256,6 +257,7 @@ export class ChangesTab {
   // running action does not stop. No command.
   left() {
     this.gate.drop();
+    this.pane.drop();
     this.away = true; this.hovered = null; this.menuFor = null;
   }
 
@@ -456,12 +458,14 @@ export class ChangesTab {
     this.pending = null;
     this.shown = { root, on, file, rev, body, rows: null };
     if (!moved) return;
+    toTop(this.host.changes().handles?.lines);
     const index = this.list.files.findIndex((f) => f.path === file.path);
     if (index >= 0) this.host.changes().handles?.tabs?.scroll_to_item(index);
   }
 
   close() {
     this.shown = null; this.pending = null; this.generation++;
+    this.pane.drop();
   }
 
   openFile(path, cx) {
@@ -495,7 +499,7 @@ export class ChangesTab {
   }
 
   key(e, cx) {
-    if (this.cardKey(e, cx)) return;
+    if (this.cardKey(e, cx) || selectKey(this.pane, e, cx)) return;
     const n = this.near();
     const act = diffKey(e.keystroke, {
       prev: () => n.prev && this.openFile(n.prev, cx),
@@ -667,7 +671,7 @@ export class ChangesTab {
     const loading = this.pending && this.pending.file.path !== this.shown?.file.path;
     const open = loading ? this.pending : this.shown, file = open.file, files = this.list?.files ?? [];
     const { index, prev, next } = neighbors(files, file.path);
-    const parts = paneParts(t, this.pane, open, loading);
+    const parts = paneParts(t, this.pane, open, loading, this.host.changes().handles?.lines);
     const m = { ...parts.m, file, files, index, prev, next, handles: this.host.changes().handles,
       actions: this.diffActions(open, loading), ...(ide ? { hideBack: true, hideTabs: true, noteText: NARROW_TEXT } : { between: this.card(t) }) };
     return diffView(t, diffTokens(t), m, {

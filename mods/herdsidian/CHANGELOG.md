@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0
+
+### New
+- **Select code in a diff.** Drag over the code of a diff in Changes or Git to select any part of it, then press `⌘C` to copy it without the signs. A double click selects a word and a triple click a line. Shift and a click extend the selection, and `Esc` clears it.
+- **Send the selection to an agent.** Right-click the selected code to copy it, send it to the focused agent or copy `path:12-18`.
+
 ## 1.10.0
 
 ### New
