@@ -3,7 +3,7 @@
 // and the git top folder. All parsing and merging lives in graph.js and context.js.
 
 import { exec, readTextFile, writeTextFile } from "herdr";
-import { HIDDEN } from "./notes.js";
+import { HIDDEN, dirOf } from "./notes.js";
 import { INDEX_AWK, chunks, parseIndexOutput } from "./graph.js";
 import { parseContext, serializeContext, applyChange } from "./context.js";
 
@@ -134,6 +134,17 @@ export const afterOutage = (failures) => failures > 0;
 // Whether some reported path is the vault or inside it. False for the real paths of a symlinked vault.
 export const underVault = (changed, vault) => changed.some((p) => p === vault || p.startsWith(`${vault}/`));
 
+// Two watcher batches as one; null (read everything) wins.
+export const mergeChanged = (a, b) => (a && b ? [...a, ...b] : null);
+
+// The folders of the tree (`open`: their vault paths, "" is the root) a watcher batch can have changed. null: all of them,
+// when the batch says too little (none, the vault itself, or the real paths of a symlinked vault).
+export function touchedFolders(changed, vault, open) {
+  if (!changed?.length || !changed.every((p) => p.startsWith(`${vault}/`) && p !== `${vault}/`)) return null;
+  const paths = changed.map((p) => p.slice(vault.length + 1).replace(/\/+$/, ""));
+  return open.filter((folder) => paths.some((p) => dirOf(p) === folder || p === folder || folder.startsWith(`${p}/`)));
+}
+
 // When a note was last changed, in ms since the epoch; null when it cannot be read.
 // BSD/macOS `stat -f %m` first; on GNU/Linux that is a filesystem query, so fall back to `stat -c %Y`.
 export async function noteTime(abs, deps = { exec }) {
@@ -148,6 +159,23 @@ export async function noteTime(abs, deps = { exec }) {
     }
   }
   return null;
+}
+
+// When the notes of one folder were made and last changed: Map name -> { created, modified } in seconds. A note that
+// cannot be read is left out. The same two `stat` forms as noteTime; a filesystem with no birth time gives 0 there.
+export async function entryTimes(dir, names, deps = { exec }) {
+  const times = new Map();
+  if (!names.length) return times;
+  const paths = names.map((name) => `${dir}/${name}`);
+  for (const args of [["-f", "%FB %Fm %N"], ["-c", "%W %Y %n"]]) {
+    const r = await deps.exec("stat", [...args, ...paths]).catch(() => null);
+    for (const line of (r?.stdout ?? "").split("\n")) {
+      const m = /^(-?[\d.]+) (-?[\d.]+) (\/.*)$/.exec(line);
+      if (m) times.set(m[3].slice(dir.length + 1), { created: Number(m[1]) > 0 ? Number(m[1]) : Number(m[2]), modified: Number(m[2]) });
+    }
+    if (times.size) break;
+  }
+  return times;
 }
 
 // The repository folder of a cwd, or null when it is not in one (or git is missing).
