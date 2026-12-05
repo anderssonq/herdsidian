@@ -100,7 +100,8 @@ herdsidian: ~/code/acme-api
   past the work column and it snaps into full width; a handle at the edge drags it back out.
   Agent notices still show in full width, and **Go to agent** leaves it first. It needs the
   Herdsidian layout (see Install).
-- **Notes tab.** Folders, notes and search. Read mode renders
+- **Notes tab.** Folders, notes and search, in the sort order chosen in Obsidian (by name without
+  it). Read mode renders
   frontmatter, headings and links; `⌘E` switches to Edit and `⌘S` saves. A button copies the
   note's full path. Any folder of Markdown files works; Obsidian is not needed. **New note** asks for a name; an empty name gives `Untitled.md`. `:` is refused in names.
 - **Images in notes.** Read mode shows the images of a note: `![[shot.png]]`,
@@ -131,7 +132,7 @@ herdsidian: ~/code/acme-api
   click a line. `⌘C` copies it and a right-click sends it to the focused agent; `Esc` clears the selection first. The same works in a commit's diff in Git.
 - **Changes side by side.** In full width the Changes tab keeps the file list on the left and
   shows the diff on the right. Click a file to change the diff; `[` and `]` move through the
-  list.
+  list. Drag the line between them to make the list wider; a double click on it resets it.
 - **Git tab.** The fourth right-sidebar tab, opened with `⇧⌘H`. It shows the repo of the
   focused pane, or the worktree you picked: the branch, the history (300 commits, then **Load more**) and the detail of
   a commit. Click the branch name to switch to another branch: a remote one gets a local branch that

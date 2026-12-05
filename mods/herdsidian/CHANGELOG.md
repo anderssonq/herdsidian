@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.12.0
+
+### New
+- **Drag the file list in Changes.** In full width, drag the line between the file list and the diff to read long file names. A double click goes back to the first width. The width is remembered.
+- **Notes in Obsidian's order.** The tree uses the sort order chosen in Obsidian (name, modified or created time) and follows it when you change it. Names sort as in Obsidian: `note 2` before `note 10`, with no difference for capitals. The Files tab sorts names the same way.
+
+### Changed
+- Notes reads only the folders that changed, and one time for changes that come together.
+- Changes reads git again when you come back to Herdr, and every 30 seconds while you look at it.
+
+### Fixed
+- The note you read keeps its scroll position when an agent changes it, and when the change marks go away.
+
 ## 1.11.0
 
 ### New

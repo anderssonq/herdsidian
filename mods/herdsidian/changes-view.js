@@ -7,7 +7,7 @@
 // constructor and nowhere else; later work uses the context each call or task is given.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, VirtualListScrollHandle } from "gpui-base";
-import { exec, readTextFile, watchFolder, shared, setShared, notify, layout } from "herdr";
+import { exec, readTextFile, watchFolder, shared, setShared, notify, layout, window } from "herdr";
 import { RADIUS, tokens, diffTokens, changeTokens, selectTokens } from "./tokens.js";
 import { placeOf, gateExec, GONE_ROOT } from "./files-view.js";
 import { SIDEBAR_STORE, SIDEBAR_LAYOUT_STORE, SIDEBAR_HIDDEN_STORE, SIDEBAR_FULL_STORE, shownTabs, fullState } from "./sidebar.js";
@@ -24,16 +24,20 @@ import { xyList, stageMark, offered, reasonOf, confirmOf, notRunOf } from "./cha
 import { ChangesGate, PRESS_STALE } from "./changes-gate.js";
 import { MARK_W, stageMarkOf, endWidth, rowActions, headerActions } from "./changes-actions-view.js";
 import { gitCard } from "./git-card-view.js";
-import { NARROW_TEXT, diffWidth, modeKey } from "./changes-ide.js";
+import { IDE, NARROW_TEXT, diffWidth, listWidth, modeKey } from "./changes-ide.js";
 import { ideFrame, ideBand, idePlaceholder, selectRow } from "./changes-ide-view.js";
 import { changeMenu } from "./text-menu.js";
 
 // Written when the count changes: { count } for the sidebar Changes tab badge.
 const CHANGES_KEY = "herdsidian.changes";
+// The list column's width in two columns, in localStorage.
+const LIST_KEY = "changes.list";
 const EMPTY = { state: "loading", root: null, branch: null, files: [], count: 0, error: null, total: { add: 0, del: 0 }, head: false, on: null,
   xy: [], op: null };
 
 const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes");
+
+const inFront = () => window()?.active !== false;
 
 // Full width, read from the layout at the moment of use, as the header button does: a kept value can be old at a press.
 const fullNow = () => fullState(layout(), shared(SIDEBAR_FULL_STORE)).on;
@@ -67,12 +71,24 @@ export class ChangesWatch {
     host.cx.timer.every(10000, (cx) => { if (!this.watched) this.refresh(cx); });
     // Focus may move to another repo while the Changes tab is not shown: the badge follows (key compare, git only on a change).
     host.cx.timer.every(2000, (cx) => this.check(cx));
+    // A folder watch can miss an event, and tracked files in an ignored folder (`build`) start no read: while someone looks
+    // at the tab, git is read now and then also with a working watch.
+    this.front = true;
+    host.cx.timer.every(30000, (cx) => { if (this.looked()) this.refresh(cx); });
+  }
+
+  // The Changes tab is shown in the window in front.
+  looked() {
+    return inFront() && shownNow();
   }
 
   // Cheap: another repo is read as soon as the folder shown differs from the one last read, and a linked worktree again
   // once its git dir is known (a commit writes only there).
   check(cx) {
-    if (JSON.stringify(placeOf(this.host)) !== this.key || (this.watched && this.linkedDir(this.watched) !== this.watchedGit)) this.refresh(cx);
+    // Back from another app: what changed meanwhile shows at once.
+    const front = inFront(), back = front && !this.front;
+    this.front = front;
+    if ((back && shownNow()) || JSON.stringify(placeOf(this.host)) !== this.key || (this.watched && this.linkedDir(this.watched) !== this.watchedGit)) this.refresh(cx);
   }
 
   // The data is of the folder shown now. After a focus move it is of the old one until the new read is applied.
@@ -251,6 +267,10 @@ export class ChangesTab {
     this.hovered = null; this.menuFor = null; this.repoKey = null; this.away = true; this.askOp = false;
     // width: the tab's, in logical px, null until the first size event. mode: the layout of the last sync (modeKey).
     this.width = null; this.mode = null;
+    // listPx: the width chosen for the list column. drag: { x, width } while its handle is dragged.
+    const stored = Number(localStorage.getItem(LIST_KEY));
+    this.listPx = Number.isFinite(stored) && stored > 0 ? stored : IDE.list;
+    this.drag = null;
   }
 
   // main.js, on each render with another tab or the rail shown: an open card, a press read and a menu's row go (AC13); a
@@ -259,6 +279,41 @@ export class ChangesTab {
     this.gate.drop();
     this.pane.drop();
     this.away = true; this.hovered = null; this.menuFor = null;
+    this.endDrag();
+  }
+
+  // The list column's handle. A drag ends on the release, on a move with the button up (released outside the window), or
+  // when the two columns go. The width reached is kept and stored.
+  endDrag() {
+    if (!this.drag) return false;
+    this.drag = null;
+    localStorage.setItem(LIST_KEY, String(this.listPx));
+    return true;
+  }
+
+  listShown() {
+    return listWidth(this.listPx, this.width);
+  }
+
+  handle() {
+    return {
+      down: (e, cx) => {
+        cx.stop_propagation();
+        // A double click goes back to the first width.
+        if (e.click_count === 2) this.listPx = IDE.list;
+        this.drag = { x: e.position.x / zoomOf(), width: this.listShown() };
+        cx.notify();
+      },
+      move: (e, cx) => {
+        if (!this.drag) return;
+        if (e.pressed_button !== "left") { this.endDrag(); return cx.notify(); }
+        const next = listWidth(this.drag.width + e.position.x / zoomOf() - this.drag.x, this.width);
+        if (next === this.listShown()) return;
+        this.listPx = next;
+        cx.notify();
+      },
+      up: (_e, cx) => { if (this.endDrag()) cx.notify(); },
+    };
   }
 
   // A worktree was picked: an open card, a press read and a menu's row go in the same turn.
@@ -523,7 +578,7 @@ export class ChangesTab {
 
   // The width the diff has picks split or unified, before and while a diff shows: its column's, or the tab's.
   fit() {
-    this.pane.resized(this.modeNow() === "ide" ? diffWidth(this.width) : this.width);
+    this.pane.resized(this.modeNow() === "ide" ? diffWidth(this.width, this.listShown()) : this.width);
   }
 
   // "+N" green, "−N" red; untracked files say "new" and binary ones "bin" (no counts).
@@ -639,7 +694,7 @@ export class ChangesTab {
         head: this.head(t, d),
         list: this.scroller(t, k, old ? this.list : d, { old, scroll, selected: open?.file.path ?? null }),
         diff: open ? this.diff(t, true) : idePlaceholder(t),
-      }));
+      }, { width: this.listShown(), on: this.handle() }));
   }
 
   // The Discard card and the result panel, or null. Built here only; the list, the clean state and the diff place it.
@@ -704,6 +759,7 @@ export class ChangesTab {
       .on_size_change((size, cx) => this.resized(size, cx));
     // The mode sync() just read: two columns from a list with files, or with a diff open.
     if (this.mode === "ide" && (this.shown || this.pending || (d.state === "ready" && d.count > 0))) return this.columns(t, k, root, d);
+    this.endDrag(); // no handle on screen: a drag in progress cannot get its release
     if (this.shown || this.pending) {
       this.hovered = null; // the rows are gone with no pointer exit
       return root.child(this.diff(t));

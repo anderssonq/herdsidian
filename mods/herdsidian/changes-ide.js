@@ -10,7 +10,14 @@ export const NARROW_TEXT = "Split needs 520 px for the diff: shown unified.";
 // Only a real true and a finite width of 760 or more: an unknown value is one column.
 export const twoColumns = (fullOn, width) => fullOn === true && typeof width === "number" && Number.isFinite(width) && width >= IDE.min;
 
-export const diffWidth = (width) => width - IDE.list;
+// The list column can be dragged: its least width, and what the diff keeps.
+const LIST_MIN = 180;
+const DIFF_MIN = 320;
+
+// The list width drawn: the one the person chose, inside what the tab width leaves. The choice itself is never cut.
+export const listWidth = (chosen, width) => Math.round(Math.max(LIST_MIN, Math.min(chosen, width - DIFF_MIN)));
+
+export const diffWidth = (width, list = IDE.list) => width - list;
 
 // "normal": no full width · "full": full width in one column · "ide": two columns.
 export const modeKey = (fullOn, width) => (fullOn !== true ? "normal" : twoColumns(fullOn, width) ? "ide" : "full");
