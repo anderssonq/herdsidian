@@ -1,6 +1,8 @@
 // The Files tab's pure helpers (V1), moved out of mods/herdsidian-files: listings, limits, language, git marks and paths.
 // Pure (no herdr, gpui-kit or gpui-base import), so Node tests import it.
 
+import { DEFAULT_ORDER, sortEntries } from "./note-order.js";
+
 export const PER_FOLDER = 500, TOTAL = 5000;
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html",
   markdown: "md", mdx: "md", scss: "css", sass: "css", less: "css" };
@@ -22,8 +24,7 @@ export function parseListing(stdout) {
 
 // One folder's entries, folders first, cut to the per-folder and total limits; `used` counts the entries of the other folders.
 export function capEntries(entries, used) {
-  const list = entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used)))
-    .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+  const list = sortEntries(entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))), DEFAULT_ORDER, null, (e) => e.name);
   return { list, limited: entries.length > PER_FOLDER || used + entries.length > TOTAL };
 }
 

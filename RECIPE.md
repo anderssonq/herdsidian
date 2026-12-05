@@ -826,7 +826,8 @@ Look (layout root):
   own `agents` and `workspace-chrome` mods still read that flag. Both
   `herdsidian-chrome` and `guide-agents` restore to 248 px.
 - `watchFolder` reports `.obsidian/workspace.json` writes all the time:
-  filter them, or the open note reloads and the editor loses its cursor.
+  filter them, or the open note reloads and the editor loses its cursor. Notes
+  reads that file for the sort order, and loads the tree only when it changed.
 - Never reopen the note after your own save; compare with the saved text.
 - Callbacks run later (after Save/Discard) must take their own `cx`.
 - `writeTextFile` rejects for any failure; re-read the file to tell a stale

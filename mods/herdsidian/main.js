@@ -33,7 +33,10 @@ import { settings as herdsidianSettings } from "./settings.js"; // herdr has its
 import { buildIndex, updateIndex, missingRaw, neighborhood, layout as ringLayout, toScreen, zoomAt, sectionMessage, placeLabels, AREA } from "./graph.js";
 import { emptyDoc, findEntry, autoLinks, contextNotes, suggest, deliveryText, sendOrder, pickAgent, canSend, pushRecent, matchNotes,
   pendingRequest, shouldReload, changedJson } from "./context.js";
-import { stateDir, loadContext, saveContext, indexNotes, gitTop, listNotes, capNotice, backoffMs, touches, afterOutage, underVault, recentOf, storeRecent } from "./io.js";
+import { stateDir, loadContext, saveContext, indexNotes, gitTop, listNotes, capNotice, backoffMs, touches, afterOutage, underVault, recentOf, storeRecent,
+  entryTimes, mergeChanged, touchedFolders } from "./io.js";
+import { WORKSPACE, DEFAULT_ORDER, needsTimes, parseOrder, sortEntries } from "./note-order.js";
+import { ReadScroll } from "./read-scroll.js";
 import { graphSection } from "./graph-view.js";
 import { graphFold, foldClick } from "./fold.js";
 import { sendText, sendToasts } from "./send.js";
@@ -102,14 +105,22 @@ const repairSidebar = () => {
   if ("split" in repair) setLayout({ split: repair.split });
 };
 
-// Folders and .md files of one folder, folders first.
-async function directory(path) {
+// The order Obsidian shows this vault in; by name when it does not say. A file that cannot be read now says nothing: `last`.
+const readOrder = async (vault, last) => {
+  const text = await readTextFile(`${vault}/${WORKSPACE}`).catch(() => undefined);
+  const order = text === null ? null : parseOrder(text);
+  return (order === undefined ? last : order) ?? DEFAULT_ORDER;
+};
+
+// Folders and .md files of one folder, in Obsidian's order.
+async function directory(path, order) {
   const script = 'for p in "$1"/* "$1"/.[!.]*; do [ -e "$p" ] || continue; name=${p##*/}; if [ -d "$p" ]; then printf "d\\0%s\\0" "$name"; else case "$name" in *.[mM][dD]) printf "f\\0%s\\0" "$name";; esac; fi; done; test -d "$1"';
   const r = await exec("sh", ["-c", script, "herdsidian", path]);
   if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
   const fields = r.stdout.split("\0"), out = [];
   for (let i = 0; i + 1 < fields.length; i += 2) if (!HIDDEN.has(fields[i + 1])) out.push({ name: fields[i + 1], dir: fields[i] === "d" });
-  return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+  const times = needsTimes(order) ? await entryTimes(path, out.filter((e) => !e.dir).map((e) => e.name)) : null;
+  return sortEntries(out, order, times);
 }
 
 export default class Notes extends View {
@@ -160,6 +171,11 @@ export default class Notes extends View {
     this.handled = pendingRequest(request, null, this.vault, Date.now()).action === "none" ? request?.id ?? null : null;
     this.contextRev = shared("herdsidian.context-rev") ?? null;
     this.entries = new Map(); this.folders = new Set(); this.all = []; this.notice = null;
+    this.order = null; // Obsidian's order of this vault, null until read
+    this.treeStale = true; // a folder could not be read, or there was no load yet: the next one reads every open folder
+    this.opening = new Map(); // folder -> the mark of its newest opening
+    this.loading = null; // the load in progress: { vault, again }, `again` the batch that came meanwhile (undefined: none)
+    this.readScroll = new ReadScroll();
     this.note = null; this.mode = "read"; this.marks = null; this.baseline = null; this.readFocus = cx.focus_handle(); this.query = ""; this.searching = false; this.generation = 0;
     // Note images (plan Decision 7): the controller runs nothing here; the models come from setMode, the width from the reader.
     this.images = new NoteImages(this); this.readRev = 0; this.model = null; this.markModel = null; this.readWidth = null;
@@ -248,36 +264,63 @@ export default class Notes extends View {
     }
   }
 
-  // The tree's open folders and the note list. A folder gone since it was opened closes.
+  // The tree's open folders and the note list, one load at a time: what changes meanwhile takes one merged re-run.
+  // `changed`: the watcher's batch (null: everything).
   load(cx, changed = null) {
-    const vault = this.vault, epoch = this.pathEpoch;
+    const vault = this.vault;
     if (!vault) return;
+    if (this.loading?.vault === vault) {
+      this.loading.again = this.loading.again === undefined ? changed : mergeChanged(this.loading.again, changed);
+      return;
+    }
+    const run = this.loading = { vault, again: undefined };
     cx.spawn(async (cx) => {
-      // A rename or delete since the start would bring old paths back: start over, and keep `changed`.
-      const stale = () => {
-        if (this.vault !== vault) return true;
-        if (this.pathEpoch === epoch) return false;
-        this.load(cx, changed);
-        return true;
-      };
+      let done = false;
       try {
-        const root = await directory(vault);
-        if (stale()) return;
-        this.entries.set("", root);
-        const paths = [...this.folders];
-        const lists = await Promise.all(paths.map((path) => directory(`${vault}/${path}`).catch(() => null)));
-        if (stale()) return;
-        paths.forEach((path, i) => {
-          if (!this.folders.has(path)) return; // closed during the await
-          if (lists[i]) this.entries.set(path, lists[i]);
-          else { this.folders.delete(path); this.entries.delete(path); }
-        });
-        const listed = await listNotes(vault);
-        if (stale()) return;
-        this.all = listed.notes; this.error = null; this.notice = capNotice(listed);
-        this.reindex(cx, changed);
-      } catch (e) { if (this.vault === vault) this.error = String(e); }
+        done = await this.loadOnce(vault, changed);
+        // A rename or delete since the start would bring old paths back: start over with every folder, and keep `changed`.
+        while (!done && this.loading === run) done = await this.loadOnce(vault, null);
+      } catch (e) { if (this.loading === run) { this.error = String(e); this.treeStale = true; } }
+      if (this.loading !== run) return; // another vault, with its own load
+      this.loading = null;
+      if (done) this.reindex(cx, changed);
+      if (run.again !== undefined) this.load(cx, run.again);
       cx.notify();
+    });
+  }
+
+  // One read of the folders the batch can have changed (a folder gone since it was opened closes) and of the note list.
+  // -> false: the vault or the paths changed meanwhile, and nothing read after that was kept.
+  async loadOnce(vault, changed) {
+    const epoch = this.pathEpoch, stale = () => this.vault !== vault || this.pathEpoch !== epoch;
+    const order = this.order ?? await readOrder(vault, null);
+    if (stale()) return false;
+    this.order = order;
+    const open = ["", ...this.folders];
+    const paths = (!this.treeStale && touchedFolders(changed, vault, open)) || open;
+    const lists = await Promise.all(paths.map((path) => directory(path ? `${vault}/${path}` : vault, order).catch((e) => {
+      if (!path) throw e;
+      return null;
+    })));
+    if (stale()) return false;
+    paths.forEach((path, i) => {
+      if (path && !this.folders.has(path)) return; // closed during the await
+      if (lists[i]) this.entries.set(path, lists[i]);
+      else { this.folders.delete(path); this.entries.delete(path); }
+    });
+    const listed = await listNotes(vault);
+    if (stale()) return false;
+    this.all = listed.notes; this.error = null; this.treeStale = false; this.notice = capNotice(listed);
+    return true;
+  }
+
+  // Obsidian wrote its workspace file (it does that all the time): the tree loads again only when the order changed.
+  followOrder(vault, cx) {
+    cx.spawn(async (cx) => {
+      const order = await readOrder(vault, this.order);
+      if (this.vault !== vault || this.order === null || order === this.order) return;
+      this.order = order;
+      this.load(cx);
     });
   }
 
@@ -342,11 +385,14 @@ export default class Notes extends View {
           if (back) {
             // Back after an outage: changes made meanwhile were never reported.
             this.error = null;
+            this.order = null;
             this.load(cx);
             this.images.changed(null, cx);
             this.refreshNote(cx);
             continue;
           }
+          // A batch that says too little (the vault itself, the real paths of a symlinked one) can hide that file.
+          if (changed.includes(`${vault}/${WORKSPACE}`) || touchedFolders(changed, vault, []) === null) this.followOrder(vault, cx);
           // Obsidian rewrites .obsidian/ all the time: that's not a note changing.
           if (changed.every((p) => isHidden(vault, p))) continue;
           this.load(cx, changed);
@@ -374,7 +420,10 @@ export default class Notes extends View {
       if (text === null || this.note !== note || this.dirty || text === this.loaded) return;
       const before = this.loaded;
       this.loaded = text;
+      this.readScroll.keep();
+      const cursor = this.mode === "edit" ? selectionOf(this.editor) : null;
       this.editor.set_value(text);
+      if (cursor) this.editor.set_selected_range({ start: Math.min(cursor.start, text.length), end: Math.min(cursor.end, text.length) });
       // Marks only in read mode; the baseline is the text shown before the first unmarked change.
       if (this.mode === "read") {
         const from = this.baseline ?? before;
@@ -395,6 +444,7 @@ export default class Notes extends View {
     localStorage.setItem("vault", path);
     publish("herdsidian.vault", path);
     this.vault = path; this.entries = new Map(); this.folders = new Set(); this.all = []; this.selected = null; this.notice = null;
+    this.order = null; this.loading = null; this.treeStale = true;
     this.searching = false; this.query = ""; this.error = null; this.search.set_value("");
     // Another vault: its own index, graph, view and recent notes.
     this.indexGen++; this.indexing = false; this.reindexAgain = null; this.indexError = null;
@@ -411,8 +461,15 @@ export default class Notes extends View {
       return cx.notify();
     }
     this.folders.add(path);
+    const { vault, order, pathEpoch } = this, mark = {};
+    this.opening.set(path, mark);
     cx.spawn(async (cx) => {
-      try { this.entries.set(path, await directory(`${this.vault}/${path}`)); } catch (e) { this.error = String(e); }
+      try {
+        const list = await directory(`${vault}/${path}`, order ?? DEFAULT_ORDER);
+        // A load read this folder meanwhile, or will (another order or paths), or it was opened again: this older answer
+        // must not replace the newer one.
+        if (this.opening.get(path) === mark && this.vault === vault && this.order === order && this.pathEpoch === pathEpoch && this.folders.has(path) && !this.entries.has(path)) this.entries.set(path, list);
+      } catch (e) { if (this.vault === vault) { this.error = String(e); this.treeStale = true; } }
       cx.notify();
     });
   }
@@ -465,11 +522,14 @@ export default class Notes extends View {
     this.editor = null; this.note = null; this.foldOverride = null; this.dirty = false; this.conflict = false; this.asking = null;
     this.clearMarks();
     this.model = null;
-    if (!keepImages) this.images.reset();
+    if (keepImages) return;
+    this.images.reset();
+    this.readScroll.top();
   }
 
   // The person touched the read view (or left it): the marks go and the baseline is the text now.
   clearMarks(cx) {
+    if (this.marks) this.readScroll.keep();
     this.marks = null; this.markModel = null; this.baseline = null; this.readSel = null; // the block views go: their selection with them
     cx?.notify();
   }
@@ -813,20 +873,21 @@ export default class Notes extends View {
     // The zero-embed rule: a note with no embed goes on below exactly as before images (plan Decision 1).
     const model = this.drawnModel();
     if (model?.embeds.length) return this.imageView(t, cx, frame, view, model);
-    if (!marks) return frame.child(view(`md-${this.note}`, this.preview));
+    if (!marks) return this.readScroll.frame(frame, [view(`md-${this.note}`, this.preview)], zoomOf);
     return this.markedBlocks(t, frame, (i) => [view(`md-${this.note}-${i}`, marks.rendered[i])]);
   }
 
   // The reader while change marks show: one wrapper per block, the changed ones tinted; `bodyOf(i)` gives the
-  // children of block i. Any scroll, key press or mouse release in the frame clears the marks.
-  markedBlocks(t, frame, bodyOf) {
+  // children of block i, `bare(i)` whether an embed touches its top (then no space is drawn there). Any scroll, key press
+  // or mouse release in the frame clears the marks.
+  markedBlocks(t, frame, bodyOf, bare = () => false) {
     const marks = this.marks, tk = tokens(t), marked = new Set(marks.marked), clear = (_e, cx) => this.clearMarks(cx);
-    return frame.track_focus(this.readFocus).on_scroll_wheel(clear).on_key_down(clear)
-      .on_mouse_up("left", clear).on_mouse_up("right", clear).on_mouse_up("middle", clear)
-      .children(marks.blocks.map((_block, i) => marked.has(i)
-        // The bar floats over the block's left edge: it takes no width from the text.
-        ? div().relative().bg(tk.changeMark).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent)).children(bodyOf(i))
-        : div().children(bodyOf(i))));
+    const area = frame.track_focus(this.readFocus).on_scroll_wheel(clear).on_key_down(clear)
+      .on_mouse_up("left", clear).on_mouse_up("right", clear).on_mouse_up("middle", clear);
+    return this.readScroll.frame(area, marks.blocks.map((_block, i) => (marked.has(i)
+      // The bar floats over the block's left edge: it takes no width from the text.
+      ? div().relative().bg(tk.changeMark).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(t.accent))
+      : div()).mt(bare(i) ? 0 : marks.gaps[i]).children(bodyOf(i))), zoomOf);
   }
 
   // The embed model the reader draws: per block while change marks show, else the whole note.
@@ -846,11 +907,12 @@ export default class Notes extends View {
       return item ? embedBlock(t, tk, item, on) : null;
     }).filter(Boolean);
     const marks = this.marks;
-    if (!marks) return frame.children(parts(model.groups[0].parts, `md-${this.note}`));
+    if (!marks) return this.readScroll.frame(frame, parts(model.groups[0].parts, `md-${this.note}`), zoomOf);
+    const embedAt = (i, end) => { const part = model.groups[i]?.parts?.at(end); return Boolean(part) && part.kind !== "text"; };
     return this.markedBlocks(t, frame, (i) => {
       const id = `md-${this.note}-${i}`, group = model.groups[i];
       return group?.parts ? parts(group.parts, id) : [view(id, marks.rendered[i])];
-    });
+    }, (i) => embedAt(i, 0) || embedAt(i - 1, -1));
   }
 
   // The right-click menu sits on a frame around the reader: notes-read's own handlers only clear the marks, and

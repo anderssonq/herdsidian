@@ -140,7 +140,7 @@ export function blocksToMark(blocks, changed, deletions) {
   return [...marked].sort((a, b) => a - b);
 }
 
-// What to mark in the current text against the baseline: { lines, blocks, marked, rendered } with `marked`
+// What to mark in the current text against the baseline: { lines, blocks, marked, rendered, gaps } with `marked`
 // the block indexes, or null when nothing is marked.
 export function changeMarks(baseline, current) {
   const lines = toLines(current);
@@ -149,7 +149,9 @@ export function changeMarks(baseline, current) {
   const blocks = splitBlocks(lines);
   const marked = blocksToMark(blocks, changed, deletions);
   // `rendered`: each block's Markdown, made once here so a re-render does not render the blocks again.
-  return marked.length ? { lines, blocks, marked, rendered: blocks.map((b) => renderBlock(lines, b)) } : null;
+  if (!marked.length) return null;
+  const rendered = blocks.map((b) => renderBlock(lines, b));
+  return { lines, blocks, marked, rendered, gaps: blockGaps(rendered) };
 }
 
 // The Markdown of one block, as render() makes it for the whole note. A block that only looks like
@@ -157,4 +159,32 @@ export function changeMarks(baseline, current) {
 export function renderBlock(lines, block) {
   const text = lines.slice(block.start, block.end).join("\n");
   return block.kind !== "frontmatter" && FRONTMATTER.test(text) ? render("\n" + text) : render(text);
+}
+
+// The space the reader leaves between two blocks of one Markdown text, in px, measured in Herdr 0.1.20 at text size 13.
+// Each block with marks is its own text view, so this space is ours to draw: without it the note gets shorter and the
+// text moves when the marks come. [above, below]: a heading of that level next to a block that is not a heading.
+const BLOCK_GAP = 10, RULE_GAP = 21;
+const HEADING = [[26, 8], [28, 6], [21, 5], [18, 5], [17, 4], [16, 4]];
+const RULE = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const headingOf = (line) => /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(line)?.[1].length ?? 0;
+
+function gapBetween(above, below) {
+  const last = above.split("\n").at(-1), first = below.split("\n")[0], a = headingOf(last), b = headingOf(first);
+  // A line of dashes right under text is a heading's underline, not a rule.
+  if ((RULE.test(last) && !above.includes("\n")) || RULE.test(first)) return Math.max(RULE_GAP, b ? HEADING[b - 1][0] : 0);
+  if (a && b) return HEADING[a - 1][1] + [6, 4, 4, 3, 3, 3][b - 1];
+  return a ? HEADING[a - 1][1] : b ? HEADING[b - 1][0] : BLOCK_GAP;
+}
+
+// The space above each block of changeMarks' `rendered`. A block that draws nothing has none.
+export function blockGaps(rendered) {
+  let above = null;
+  return rendered.map((text) => {
+    const block = text.trimEnd().replace(/^(?:[ \t]*\n)+/, "");
+    if (!block) return 0;
+    const gap = above === null ? 0 : gapBetween(above, block);
+    above = block;
+    return gap;
+  });
 }
