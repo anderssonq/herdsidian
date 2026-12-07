@@ -17,10 +17,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="760" alt="Herdsidian demo: the Notes sidebar opening a project note, the Changes and Files tabs, a &quot;Codex needs you&quot; card with Go to agent, context rings, and the usage card for Codex, opencode, Kiro and Grok" />
+  <img src="docs/demo.gif" width="760" alt="Herdsidian demo: Search in the brand row opening the palette, folding the Idle agents by their status rail, the Usage card from the sidebar footer, a project note in Notes, the Changes tab, and a &quot;Codex needs you&quot; card with Go to agent" />
 </p>
 
-<p align="center"><sub>20-second cut, demo data. <a href="docs/film.mp4">Full film (MP4, 82 s)</a></sub></p>
+<p align="center"><sub>28 seconds, demo data, 1.13. <a href="docs/film.mp4">Earlier full film (1.12, MP4, 82 s)</a></sub></p>
 
 ---
 
