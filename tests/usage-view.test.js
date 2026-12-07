@@ -1,4 +1,4 @@
-// The Usage control and card in the status bar, rendered against stubbed runtimes.
+// The Usage control and card in the sidebar footer, rendered against stubbed runtimes.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { state, fakeCx, settle, element, walk, findById, svgPaths } from "./support/mod-stubs.js";
@@ -61,17 +61,19 @@ const textsOf = (node, out = []) => {
 const cardText = (card) => textsOf(call(card, "content")).join(" | ");
 const hover = async (view) => { hoverHandler(hovercard(view))(true); await settle(); };
 
-test("the control sits at the right end of the status bar with the card timing (AC1, AC6)", async () => {
+test("the control sits in the sidebar footer, after the machine and before the buttons, with the card timing (AC1, AC6, P1, P2)", async () => {
   const { view } = await start();
-  const kids = view.render().kids;
-  const at = kids.findIndex((n) => n?.kind === "hovercard");
-  assert.ok(at >= 0, "the hover card is in the status bar");
-  assert.equal(at, kids.length - 1, "last, after the spacer");
-  assert.ok(kids[at - 1].calls.some(([n]) => n === "flex_1"), "the spacer pushes it right");
-  const card = kids[at];
+  const order = walk(view.render());
+  const at = order.findIndex((n) => n.kind === "hovercard");
+  assert.ok(at >= 0, "the hover card is in the footer");
+  const nameAt = order.findIndex((n) => n.kids.includes("This computer"));
+  const addAt = order.findIndex((n) => n.nodeId === "footer-add");
+  const settingsAt = order.findIndex((n) => n.nodeId === "footer-settings");
+  assert.ok(nameAt >= 0 && nameAt < at && at < addAt && addAt < settingsAt, `order ${[nameAt, at, addAt, settingsAt]}`);
+  const card = order[at];
   assert.equal(call(card, "open_delay"), 0);
   assert.equal(call(card, "close_delay"), 150);
-  assert.equal(call(card, "anchor"), "bottom_right");
+  assert.equal(call(card, "anchor"), "bottom_left");
   const control = call(card, "trigger");
   assert.equal(control.nodeId, "usage");
   assert.ok(control.calls.some(([n]) => n === "flex_none"), "never shrinks");
@@ -83,10 +85,10 @@ test("the card is 280 px wide (AC7)", async () => {
   assert.equal(call(call(hovercard(view), "content"), "w"), 280);
 });
 
-test("the control shows each provider icon, primary first, once agents are known (AC1, AC2)", async () => {
+test("the control shows the primary provider's icon only, once agents are known (AC1, AC2, Q6)", async () => {
   const { view } = await start();
   const control = call(hovercard(view), "trigger");
-  assert.deepEqual(svgPaths(control), ["icons/claude.svg", "icons/codex.svg", "icons/opencode.svg"]);
+  assert.deepEqual(svgPaths(control), ["icons/claude.svg"]);
 });
 
 test("no icons while knownAgents has not answered, when it rejects, or when none is installed (AC3, AC12)", async () => {
@@ -171,13 +173,14 @@ test("a fetch over 15 s shows Timed out. while the others still show (AC17)", as
   assert.match(text, /5 h \| 4%/);
 });
 
-test("the status bar keeps the machine, branch, agent counts and the Needs you pill (AC32)", async () => {
+test("the footer keeps the machine and Usage; the branch, agent counts and the Needs you pill left it (AC32, B1-B4)", async () => {
   hooks.spaces = [{ active: true, branch: "main" }];
   hooks.agents = [{ pane: "p1", status: "working" }, { pane: "p2", status: "blocked" }];
   const { view } = await start();
   const tree = view.render();
   const texts = textsOf(tree);
-  for (const text of ["This computer", "main", "1 working", "Needs you"]) assert.ok(texts.includes(text), text);
-  assert.ok(findById(tree, "status-needs"));
+  assert.ok(texts.includes("This computer"));
+  for (const text of ["main", "1 working", "Needs you"]) assert.ok(!texts.includes(text), text);
+  assert.equal(findById(tree, "status-needs"), null);
   assert.ok(hovercard(view), "and Usage");
 });

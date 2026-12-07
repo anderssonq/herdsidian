@@ -3,7 +3,7 @@
 
 // keyHints: "modifier" | "always" | "off". A mod cannot see modifiers while a terminal is focused
 // (probe Q2), so "modifier" falls back to showing the keys on row hover.
-// usageInStatus: show the Usage line in the status bar. contextInSidebar: show the context window on agent rows.
+// usageInStatus: show the Usage pill in the sidebar footer. contextInSidebar: show the context window on agent rows.
 export const SETTING_DEFAULTS = { keyHints: "modifier", usageInStatus: true, contextInSidebar: true };
 export const KEY_HINT_VALUES = ["modifier", "always", "off"];
 export const SIDEBAR_TABS = ["notes", "files", "changes", "git"];
@@ -66,7 +66,7 @@ export function settingSections({ settings, sidebarHidden, sidebarRail, sidebarT
     });
   }
   layout.push({
-    id: "usage-in-status", label: "Usage in the status bar", detail: settings.usageInStatus ? "On" : "Off",
+    id: "usage-in-status", label: "Usage in the sidebar footer", detail: settings.usageInStatus ? "On" : "Off",
     action: { type: "setting", name: "usageInStatus", value: !settings.usageInStatus },
   });
   const contextOn = settings.contextInSidebar !== false; // a missing key reads as On

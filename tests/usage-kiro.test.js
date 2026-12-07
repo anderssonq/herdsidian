@@ -184,16 +184,17 @@ test("AC9: a Kiro reading shows credits and the month, never a bar or the blocke
   await hover(view);
   const primary = findById(control(view), "usage-primary");
   assert.deepEqual(textsOf(findById(primary, "usage-percent")), ["12.35 cr"]);
-  assert.deepEqual(textsOf(findById(primary, "usage-label")), ["Nov"]);
+  assert.equal(findById(primary, "usage-label"), null, "the footer pill has no month label");
   assert.equal(findById(primary, "usage-bar"), null);
   assert.notEqual(lastCall(findById(primary, "usage-percent"), "text_color"), T.blocked);
   const entry = { state: "ok", data: { kind: "month", month: "2026-11", credits: 12.346, costUsd: null, tokens: null, sessions: 1, turns: 1, skipped: 0, at: null } };
   assert.deepEqual(reading("kiro", entry, NOW), { text: "12.35 cr", percent: null, label: "Nov", high: false });
-  // compact: another provider is focused
+  // another provider is focused: Kiro is not in the pill, only in the card
   hooks.panes = [{ pane: "p1", terminal: "t1", program: { key: "claude" } }];
   const other = await start();
   await hover(other);
-  assert.deepEqual(textsOf(findById(control(other), "usage-other-kiro")), ["12.35 cr"]);
+  assert.equal(findById(control(other), "usage-other-kiro"), null, "no compact value in the pill");
+  assert.match(textsOf(call(hovercard(other), "content")).join(" | "), /Credits \| 12\.35/);
 });
 
 test("AC10: the card's Kiro section", () => {

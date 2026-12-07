@@ -1,7 +1,7 @@
-// F2: the dot texture in the toolbar and the expanded Notes header (not the Notes rail).
+// F2: the dot texture in the expanded Notes header (not the Notes rail), 40 px high (L2, L3). The tab row has none.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { state, fakeCx, settle, svgPaths, walk } from "./support/mod-stubs.js";
 
 // The gpui window, with a viewport the test can set (Notes reads it for its block's left edge).
@@ -36,8 +36,8 @@ const render = async (View) => {
   return view.render(cx);
 };
 
-test("the toolbar draws the dot texture", async () => {
-  assert.ok(svgPaths(await render(Tabs)).includes("mods/herdsidian-tabs/header-dots.svg"));
+test("the toolbar draws no dot texture", async () => {
+  assert.deepEqual(svgPaths(await render(Tabs)).filter((path) => /header-dots/.test(path)), []);
 });
 
 test("the expanded Notes header draws the dot texture", async () => {
@@ -49,21 +49,14 @@ test("the Notes rail does not draw the dot texture", async () => {
   assert.ok(!svgPaths(await render(Notes)).includes("mods/herdsidian/header-dots.svg"));
 });
 
-const { blockX } = await import("../mods/herdsidian-tabs/main.js");
+const dotsNode = (tree) => walk(tree).find((n) => n.kind === "svg" && n.arg.endsWith("header-dots.svg"));
+const dotsLeft = (tree) => dotsNode(tree).calls.find(([name]) => name === "left")[1][0];
+const callArg = (node, name) => node.calls.find(([n]) => n === name)[1][0];
 
-test("the toolbar block starts after the sidebar and the root divider", () => {
-  const sidebar = { id: "sidebar", size: { px: 248 } };
-  assert.equal(blockX({ divider: { width: 1 } }, sidebar), 249);
-  assert.equal(blockX({}, sidebar), 248);
-  assert.equal(blockX({ divider: { width: 1 } }, { ...sidebar, hidden: true }), 0);
-  assert.equal(blockX({ divider: { width: 1 } }, undefined), 0);
-});
-
-const dotsLeft = (tree) => walk(tree).find((n) => n.kind === "svg" && n.arg.endsWith("header-dots.svg")).calls.find(([name]) => name === "left")[1][0];
-
-test("the toolbar's offset reaches the dots: sidebar 248 + divider 1 is 3 px left", async () => {
-  state.layout = { id: "root", divider: { width: 1 }, children: [{ id: "sidebar", size: { px: 248 } }] };
-  assert.equal(dotsLeft(await render(Tabs)), -3);
+test("the expanded Notes header's dot texture is 2400 by 40", async () => {
+  const dots = dotsNode(await render(Notes));
+  assert.equal(callArg(dots, "w"), 2400);
+  assert.equal(callArg(dots, "h"), 40);
 });
 
 test("Notes' offset is the window width minus its own: 1500 - 380 is 4 px left", async () => {
@@ -117,6 +110,15 @@ test("a fallback reaches the dots as 0, never NaN", async () => {
   assert.ok(dotsLeft(await render(Notes)) === 0);
 });
 
-test("each mod ships its dots asset", () => {
-  for (const mod of ["herdsidian-tabs", "herdsidian"]) assert.ok(existsSync(`${repo}mods/${mod}/header-dots.svg`), mod);
+test("the brand and right header mods ship a 40 px dots asset; the toolbar's is gone", () => {
+  for (const mod of ["herdsidian-chrome", "herdsidian"]) {
+    const file = `${repo}mods/${mod}/header-dots.svg`;
+    assert.ok(existsSync(file), mod);
+    const head = readFileSync(file, "utf8").match(/<svg\b[^>]*>/)[0];
+    const attr = (name) => head.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+    assert.equal(attr("width"), "2400", `${mod}: width`);
+    assert.equal(attr("height"), "40", `${mod}: height`);
+    assert.equal(attr("viewBox"), "0 0 2400 40", `${mod}: viewBox`);
+  }
+  assert.ok(!existsSync(`${repo}mods/herdsidian-tabs/header-dots.svg`));
 });

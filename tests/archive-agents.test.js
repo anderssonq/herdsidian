@@ -96,7 +96,10 @@ test("AC-26: an archived agent is in no group and no count; the folded header fo
   const order = ids(folded);
   assert.equal(byId(folded, "pinned"), null);
   assert.ok(!order.includes("ag-t1"));
-  assert.deepEqual(texts(byId(folded, "sec-1")).filter((s) => /^\d+$/.test(s)), ["2"]);
+  // D1: the Idle section has no title row and no count; its two rows (not the archived t1) share one 2 px rail.
+  const holder = walk(folded).find((n) => n.kids.some((k) => k.calls && call(k, "w")?.[0] === 2 && call(k, "bg")));
+  assert.ok(holder, "the Idle section has a rail");
+  assert.deepEqual(ids(holder).filter((id) => /^ag-t\d$/.test(id)), ["ag-t2", "ag-t3"]);
   assert.ok(order.indexOf("ag-archived") > order.indexOf("ag-t3"));
   assert.deepEqual(texts(byId(folded, "ag-archived")).filter((s) => s === "Archived" || /^\d+$/.test(s)), ["Archived", "1"]);
   m.open();
@@ -206,13 +209,16 @@ test("AC-33: next-blocked still reaches an archived blocked agent and does not r
   assert.deepEqual(state.shared[KEY].agents, ["t1"]);
 });
 
-test("AC-34: the Archived header shows a blocked dot only when an archived agent is blocked", () => {
+test("AC-34: the Archived header shows a blocked mark only when an archived agent is blocked", () => {
+  // S2: the status mark (an 11 px triangle) in place of the 6 px round dot.
+  const mark = (header) => walk(header).some((n) => call(n, "size")?.[0] === 11 && walk(n).some((m) => m.kind === "svg" && m.arg === "mods/guide-agents/status/blocked.svg"));
   const dot = (header) => walk(header).some((n) => call(n, "size")?.[0] === 6 && call(n, "bg"));
   AGENTS = [agent("t1", 3, { status: "blocked" }), agent("t2", 2)];
   store([], ["t1"]);
-  assert.equal(dot(byId(mount().tree(), "ag-archived")), true);
-  store([], ["t2"]);
+  assert.equal(mark(byId(mount().tree(), "ag-archived")), true);
   assert.equal(dot(byId(mount().tree(), "ag-archived")), false);
+  store([], ["t2"]);
+  assert.equal(mark(byId(mount().tree(), "ag-archived")), false);
 });
 
 test("AC-35: the rail draws no archived agent and numbers the visible ones 1..N", () => {

@@ -13,9 +13,22 @@
             "mod": "herdsidian-chrome"
           },
           "size": {
-            "px": 52
+            "px": 40
           },
           "window_drag": true
+        },
+        {
+          "id": "sidebar-search",
+          "type": "block",
+          "content": {
+            "mod": "herdsidian-chrome",
+            "props": {
+              "search": true
+            }
+          },
+          "size": {
+            "px": 38
+          }
         },
         {
           "id": "sidebar-lists",
@@ -49,13 +62,13 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "herdsidian-chrome",
+            "mod": "herdsidian-status",
             "props": {
               "footer": true
             }
           },
           "size": {
-            "px": 80
+            "px": 44
           }
         }
       ],
@@ -77,7 +90,7 @@
             "mod": "herdsidian-tabs"
           },
           "size": {
-            "px": 52
+            "px": 38
           },
           "window_drag": true
         },
@@ -115,19 +128,12 @@
               }
             }
           ],
-          "padding": 4,
+          "padding": [
+            2,
+            4
+          ],
           "gap": 6,
           "background": "chrome"
-        },
-        {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "herdsidian-status"
-          },
-          "size": {
-            "px": 28
-          }
         }
       ],
       "resizable": false
@@ -174,7 +180,7 @@
   "titlebar": "none",
   "traffic_lights": [
     16,
-    19
+    13
   ],
   "theme": "hs_carbon",
   "preview": "layouts/herdsidian.svg",

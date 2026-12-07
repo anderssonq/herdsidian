@@ -4,13 +4,14 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, nextCommand, exec, readTextFile } from "herdr";
-import { alpha, tokens, RADIUS } from "./tokens.js";
-import { icon, dot, alertMark, needsPill } from "./ui.js";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, layout, keys, nextCommand, exec, readTextFile } from "herdr";
+import { alpha, tokens, statusColor, RADIUS } from "./tokens.js";
+import { icon, statusMark, needsPill, keycap } from "./ui.js";
 import { find, narrow, toggleSidebar } from "./layout.js";
 import { settings } from "./settings.js";
-import { showKeyHint } from "./keys.js";
+import { showKeyHint, keyHint } from "./keys.js";
 import { nextBlocked } from "./blocked.js";
+import { railRuns, RANK_STATUS } from "./rails.js";
 import { ARCHIVE_KEY, readArchive, withArchived, withoutArchived, isArchivedAgent, prunedAgents } from "./archive.js";
 import { CONTEXT_EVERY_MS, contextTooltip, createContextRefresher, ringStep } from "./agent-context.js";
 
@@ -39,8 +40,10 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
-const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
-const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+const NEXT_BLOCKED = "guide-agents.next-blocked";
+
+// The pill's words: "Needs you" for one blocked agent, "Needs you · N" for several.
+export const needsLabel = (n) => (n > 1 ? `Needs you · ${n}` : "Needs you");
 
 function duration(ms) {
   const m = Math.floor(ms / 60000);
@@ -70,19 +73,17 @@ function blend(base, over, a = over.length === 9 ? parseInt(over.slice(7, 9), 16
   return "#" + [0, 1, 2].map((i) => Math.round(ch(base, i) * (1 - a) + ch(over, i) * a).toString(16).padStart(2, "0")).join("");
 }
 
-// The status badge at a tile's bottom-right corner: an 8 px dot (blocked: a 12 px "!" mark) inside a
-// 2 px ring, opaque so it reads as cut out of the tile. The ring is the sidebar glass over t.chrome,
+// The status badge at a tile's bottom-right corner: an 11 px status mark inside a 2 px ring (15 px),
+// opaque so it reads as cut out of the tile. The ring is the sidebar glass over t.chrome,
 // or on the focused row accentSoft over that. With the window glass on, the glass lets part of the
 // desktop through (per theme), which an opaque ring cannot follow, so over a wallpaper far from the theme a
-// faint edge shows around the dot. With it off the glass is opaque and the ring matches.
+// faint edge shows around the mark. With it off the glass is opaque and the ring matches.
 const badge = (t, status, focused) => {
   const k = tokens(t), sidebar = blend(t.chrome, k.glass);
   const ring = focused ? blend(sidebar, k.accentSoft) : sidebar;
-  const blocked = status === "blocked";
-  const size = blocked ? 16 : 12;
-  return div().absolute().right(blocked ? -6 : -4).bottom(blocked ? -6 : -4).size(size).flex_none().rounded_full()
+  return div().absolute().right(-5).bottom(-5).size(15).flex_none().rounded_full()
     .bg(ring)
-    .flex().items_center().justify_center().child(blocked ? alertMark(t, 12, ring) : dot(t, status, 8, 0));
+    .flex().items_center().justify_center().child(statusMark(t, status, 11, "badge", "guide-agents"));
 };
 
 // The context ring after the status word: a 12 px ring (ring/ring-NNN.svg, 5 % steps, drawn in
@@ -249,7 +250,7 @@ export default class Agents extends View {
     });
   }
 
-  subRow(t, s, shown, compact) {
+  subRow(t, s, shown) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const on = k.address === shown;
@@ -271,7 +272,7 @@ export default class Agents extends View {
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .child(tile(t, k.program, k.program?.name || k.name || k.template, 16, tokens(t).pill).mr(6))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .child(this.status(t, { status: st }, compact, on ? t.raised : t.chrome));
+      .child(statusMark(t, st, 12, on ? "raised" : "sidebar", "guide-agents"));
   }
 
   toggleFold(addr) {
@@ -290,15 +291,6 @@ export default class Agents extends View {
         this.toggleFold(a.address);
         cx.notify();
       });
-  }
-
-  // compact: a ! for blocked where a header already says "Needs you". `surface` is what lies under it.
-  status(t, a, compact = false, surface = t.chrome) {
-    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact) return alertMark(t, 14, surface);
-    if (a.status === "blocked") return needsPill(t, tokens(t), surface);
-    // Idle: a ring; done: a dot.
-    return dot(t, a.status, 7, 3);
   }
 
   render(cx) {
@@ -356,11 +348,11 @@ export default class Agents extends View {
     const published = list.slice(0, 9).map((a) => a.address);
     if (JSON.stringify(published) !== JSON.stringify(shared("guide-agents.order") ?? null)) setShared("guide-agents.order", published);
 
-    const withKids = (a, i) => {
+    const withKids = (a) => {
       const subs = collapsed ? [] : this.tree(all, a.address);
-      const r = row(a, i, subs);
+      const r = row(a, list.indexOf(a), subs);
       if (this.folded.has(a.address)) return [r];
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority))];
+      return [r, ...subs.map((s) => this.subRow(t, s, shown))];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
@@ -422,10 +414,9 @@ export default class Agents extends View {
           .when(railWide, el => el.child(tile(t, a.program, a.program?.name || a.title, 16, tk.pill)))
           .child(div().flex_1().min_w(0))
           .child(div().min_w(16).flex_none().whitespace_nowrap().text_right().text_color(t.muted).child(String(i + 1)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+          .child(h_flex().w(14).flex_none().items_center().justify_center().child(statusMark(t, a.status, 12, "sidebar", "guide-agents")));
       }
       const when = this.since(a);
-      const n = list.indexOf(a);
       const idle = a.status === "idle" && !a.focused;
       const arch = isArch(a);
       const own = archive.agents.includes(a.address); // archived on its own, not only through its space
@@ -508,18 +499,32 @@ export default class Agents extends View {
             .when(hot && !arch, el => el.child(pin).child(archiveBtn()))
             .when(hot && restorable, el => el.child(restoreBtn()))
             .when(!(hot && (!arch || restorable)) && Boolean(when), el => el.child(duration(now - when))))
-          .child(div().child(!arch && n < 9 && showKeyHint(hints, this.hovered, a.address) ? `\u2318\u2325${n + 1}` : "")));
+          .child(div().child(!arch && i < 9 && showKeyHint(hints, this.hovered, a.address) ? `\u2318\u2325${i + 1}` : "")));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
     // space are next to each other in agents(), so neighbours make a group.
-    const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
+    // A priority section has no header and no fold (`headed` false): its rail is its title.
+    const groups = pinned.length ? [{ id: "pinned", label: "Pinned", headed: true, members: pinned }] : [];
     for (const a of rest) {
       const r = rankOf(a) || RANK.idle;
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
-      else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
+      else groups.push({ id, label: a.space_name || "", headed: !byPriority, members: [a] });
     }
+    // An agent with no known status stays in the Idle section of the Priority view; elsewhere it has its own run.
+    const railRank = (g) => (g.headed ? rankOf : (a) => rankOf(a) || RANK.idle);
+    // One run of neighbours with one rank: a 2 px rail in the rank's status color, then its rows (sub-agent rows too).
+    const railBox = (r) => h_flex()
+      .flex_none()
+      .child(div().w(2).flex_none().self_stretch().rounded_full().mr(4).bg(statusColor(t, RANK_STATUS[r.rank], "sidebar").color))
+      .child(v_flex().flex_1().min_w(0).children(r.members.flatMap(withKids)));
+    // The rail has no rails: a group is its rows, 8 px from the next group.
+    const groupRows = (g, gi) => {
+      if (collapsed) return [v_flex().flex_none().when(gi > 0, (el) => el.mt(8)).children(g.members.flatMap(withKids))];
+      if (!g.headed) return railRuns(g.members, railRank(g)).map((r) => (gi > 0 ? railBox(r).mt(8) : railBox(r)));
+      return [header(g), ...(this.folded.has(g.id) ? [] : railRuns(g.members, railRank(g)).map(railBox))];
+    };
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
@@ -541,14 +546,14 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.muted).child(g.label))
+        .child(div().truncate().text_color(t.muted).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.muted).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+          .when(!byPriority && top && top !== "idle", (el) => el.child(statusMark(t, top, 12, "sidebar", "guide-agents")))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.muted)));
     };
-    // The Archived section after the last group: how many, a dot when one needs you; rows when open.
+    // The Archived section after the last group: how many, the blocked mark; rows when open.
     const archivedRows = () => away.length === 0 ? [] : [
       h_flex()
         .id("ag-archived")
@@ -572,14 +577,43 @@ export default class Agents extends View {
         .child(div().truncate().child("Archived"))
         .child(div().child(String(away.length)))
         .child(div().flex_1())
-        .when(away.some((a) => a.status === "blocked"), (el) => el.child(div().size(6).rounded_full().flex_none().bg(t.blocked))),
-      ...(this.archivedOpen ? away.flatMap(withKids) : []),
+        .when(away.some((a) => a.status === "blocked"), (el) => el.child(statusMark(t, "blocked", 11, "sidebar", "guide-agents"))),
+      ...(this.archivedOpen ? railRuns(away, rankOf).map(railBox) : []),
     ];
     const rows = collapsed
-      ? list.flatMap(withKids)
+      ? groups.flatMap(groupRows)
       : this.sectionFolded
         ? []
-        : [...groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]), ...archivedRows()];
+        : [...groups.flatMap(groupRows), ...archivedRows()];
+
+    // The blocked agents ⌘J reaches (visible and archived, no sub-agents), and the same jump for a click.
+    const needs = this.order.filter((a) => a.status === "blocked").length;
+    const chord = keyHint(keys(), NEXT_BLOCKED, shared("layout")) ?? "⌘J";
+    const goBlocked = (_e, cx) => {
+      cx.stop_propagation();
+      const next = nextBlocked(this.order, focused()?.pane);
+      if (next) run("pane.focus", { pane: next.pane });
+    };
+    const stopPress = (_e, cx) => cx.stop_propagation();
+    const needsPillEl = () => needsPill(t, tk, "sidebar", "guide-agents", needsLabel(needs))
+      .id("ag-needs")
+      .cursor_pointer()
+      .tooltip(hints === "off" ? "Go to the blocked agent" : `Go to the blocked agent · ${chord}`)
+      .on_mouse_down("left", stopPress)
+      .on_click(goBlocked);
+    const needsRail = () => h_flex().flex_none().justify_center().child(div()
+      .id("ag-needs-rail")
+      .size(28)
+      .flex_none()
+      .rounded(RADIUS.card)
+      .flex()
+      .items_center()
+      .justify_center()
+      .cursor_pointer()
+      .hover((s) => s.bg(tk.pill))
+      .tooltip(`Needs you · ${needs}${hints === "off" ? "" : ` · ${chord}`}`)
+      .on_click(goBlocked)
+      .child(statusMark(t, "blocked", 14, "sidebar", "guide-agents")));
 
     return v_flex()
       .size_full()
@@ -609,7 +643,8 @@ export default class Agents extends View {
               })
               .child(svg(`mods/workspace-chrome/chevron-${this.sectionFolded ? "right" : "down"}.svg`).size(11).flex_none())
               .when(hints !== "off", (el) => el.tooltip("\u2318\u2325 1\u20139 \u00b7 \u2318[ \u2318]"))
-              .child("Agents"))
+              .child(div().min_w(0).truncate().child(`Agents · ${list.length}`)))
+            .when(needs > 0, (el) => el.child(needsPillEl()).when(hints === "always", (el) => el.child(keycap(t, chord))))
             .child(div().flex_1().min_w(0))
             .child(
               div()
@@ -626,6 +661,7 @@ export default class Agents extends View {
       .when(list.length + away.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.muted).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
+      .when(collapsed && needs > 0, (el) => el.child(needsRail()))
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))
       .child(
         h_flex()

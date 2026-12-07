@@ -45,6 +45,24 @@ test("AC36: the only network host is the Anthropic usage URL", () => {
   }
 });
 
+test("1.13 N3: the herdsidian-status disclosure names the setting by its new label", () => {
+  const text = usageItems()["RECIPE.md"];
+  assert.ok(text.includes("Usage in the sidebar footer"), "the new label");
+  assert.ok(!text.includes("Usage in the status bar"), "not the old label");
+});
+
+test("1.13 N3: the herdsidian-tabs disclosure says it rewrites the layout file once on update, in place, and never with layout.set", () => {
+  const text = item(RECIPE, /^- Disclosure: `herdsidian-tabs`/m);
+  assert.ok(text.includes("layouts/"), "names the layout file folder");
+  assert.match(text, /rewrit/i, "rewrites");
+  assert.match(text, /once/i);
+  assert.match(text, /updat/i);
+  assert.match(text, /field/i, "only the fields the release changes");
+  assert.ok(text.includes("layout.set"), "says it never runs layout.set");
+  assert.ok(text.includes(".state"), "says it never touches .state");
+  assert.match(text, /gutter/i, "still names the gutter write");
+});
+
 test("AC36: the guide-agents disclosure names the four session reads", () => {
   for (const [name, text] of Object.entries(contextItems())) {
     for (const needle of ["Claude", "Codex", "Kiro", "Grok", "~/.claude/projects",
@@ -76,4 +94,48 @@ test("AC37: usage.js header comment lists every program and path", () => {
     "herdsidian/grok", "/usr/bin/security", "/usr/bin/curl", "opencode"]) {
     assert.ok(header.includes(needle), `header: ${needle}`);
   }
+});
+
+// ---- 1.13.0 docs (N3) ----
+
+const section = (text, from, to) => {
+  const start = text.indexOf(from);
+  assert.ok(start >= 0, `no ${from}`);
+  const end = text.indexOf(to, start + from.length);
+  return text.slice(start, end < 0 ? undefined : end);
+};
+const changelogEntry = (text) => section(text, "## 1.13.0", "\n## 1.12.0");
+
+test("1.13 N3: the README Usage item names the setting by its new label", () => {
+  const text = usageItems()["README.md"];
+  assert.ok(text.includes("Usage in the sidebar footer"), "the new label");
+  assert.ok(!text.includes("Usage in the status bar"), "not the old label");
+});
+
+test("1.13 N3: the README Install says an update copies the mods and the mod migrates the layout file once", () => {
+  const install = section(README, "## Install", "\n## Keys");
+  assert.match(install, /updat/i);
+  assert.match(install, /migrat/i, "the mod migrates the layout file");
+  assert.match(install, /once/i);
+  assert.match(install, /(do not|don't|never|not)[^.\n]*cop[^.\n]*layout|instead of copying/i, "no copy of the layout over yours");
+});
+
+test("1.13 N3: the README Install says a new install copies the layout, and the check loop lists the eight mods", () => {
+  const install = section(README, "## Install", "\n## Keys");
+  assert.match(install, /new install/i);
+  assert.ok(install.includes("layouts/herdsidian.json"));
+  const loop = install.match(/for m in ([^;]+);[^\n]*herdr-app check/);
+  assert.ok(loop, "the herdr-app check loop");
+  const listed = loop[1].trim().split(/\s+/);
+  for (const mod of ["herdsidian", "herdsidian-chrome", "guide-spaces", "guide-agents", "herdsidian-tabs", "herdsidian-pane", "herdsidian-status", "herdsidian-toast"]) {
+    assert.ok(listed.includes(mod), mod);
+  }
+  assert.ok(!/status bar/i.test(install), "no status bar wording in Install");
+});
+
+test("1.13 N3: CHANGELOG.md has a 1.13.0 entry, the herdsidian mod copy matches it, and RELEASES starts with 1.13.0", () => {
+  const entry = changelogEntry(read("CHANGELOG.md"));
+  assert.ok(entry.trim().split("\n").length > 2, "a non-empty entry");
+  assert.equal(changelogEntry(read("mods/herdsidian/CHANGELOG.md")), entry);
+  assert.match(read("lib/release.js"), /export const RELEASES = \["1\.13\.0", "1\.12\.0"/);
 });

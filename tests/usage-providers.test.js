@@ -83,8 +83,7 @@ test("AC4: the focused Kiro or Grok pane makes it primary and tagged, the other 
     const view = await start();
     const primary = findById(control(view), "usage-primary");
     assert.deepEqual(svgPaths(primary), [`icons/${key}.svg`]);
-    const order = names.map((n) => (n === "Claude Code" ? "claude" : n.toLowerCase()));
-    assert.deepEqual(svgPaths(control(view)), order.map((k) => `icons/${k}.svg`));
+    assert.deepEqual(svgPaths(control(view)), [`icons/${key}.svg`], "the pill shows the primary alone; the others are in the card");
     const text = textsOf(call(hovercard(view), "content")).join(" | ");
     assert.equal(text.split("focused pane").length - 1, 1, key);
     const at = names.map((n) => text.indexOf(n));

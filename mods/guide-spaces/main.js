@@ -1,8 +1,8 @@
 // Workspace spaces: stable colored avatars, worktrees under their checkout, grouped by
 // machine when more than one is known. After a space's name, the repo its first terminal
 // is in now: its branch and ahead/behind sit in the row tooltip, ahead/behind also as pills
-// on the row. A space speaks up only when it is blocked or done: a dot on the full row
-// (blocked only), a glyph in the narrow rail (both); the full agent state lives in the agents list. Click to switch, right-click for its menu, drag to reorder.
+// on the row; the selected row also shows its branch as a chip. A space speaks up only when it is blocked or done: a status mark on the full row
+// (blocked only), in the narrow rail (both); the full agent state lives in the agents list. Click to switch, right-click for its menu, drag to reorder.
 // Hover a row for its Archive button; archived spaces wait in a folded Archived section (never closed).
 
 import { View, div, svg } from "gpui-kit";
@@ -10,7 +10,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window } from "herdr";
 import { tokens, alpha, markLetter, RADIUS } from "./tokens.js";
 import { narrow } from "./layout.js";
-import { keycap } from "./ui.js";
+import { keycap, statusMark } from "./ui.js";
 import { settings } from "./settings.js";
 import { showKeyHint } from "./keys.js";
 import { ARCHIVE_KEY, readArchive, withArchived, withoutArchived, prunedSpaces, endIndex, restoreIndex, stray } from "./archive.js";
@@ -32,11 +32,6 @@ const FALLBACK = 60000;
 // that draws space avatars): one strong color per hue, light and dark alike.
 const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
 
-// A space speaks up only when it is blocked or done.
-export function glyph(status) {
-  return status === "blocked" || status === "done" ? "●" : "·";
-}
-
 // The row tooltip: "<repo> · <branch> · ↑2 ↓1 · ⌃N". The branch always; the repo only when
 // unusual (not in a worktree row, not when the name already says it); a part that does not
 // apply is left out. `hint`: the key (already formatted) or "".
@@ -51,10 +46,6 @@ export function spaceTip(g, { tree, name, hint }) {
   }
   if (hint) parts.push(hint);
   return parts.join(" · ");
-}
-
-export function tone(t, status) {
-  return t[status] ?? t.unknown;
 }
 
 export default class Spaces extends View {
@@ -275,7 +266,7 @@ export default class Spaces extends View {
     run("space.move", { id: w.id, index: restoreIndex(spaces(), store.spaces, w.id) });
   }
 
-  // The Archived section after the last machine group: a header (count, a dot when one is blocked), rows when open.
+  // The Archived section after the last machine group: a header (count, the blocked mark), rows when open.
   archivedSection(t, hidden) {
     const rows = this.archivedRows(hidden);
     if (!rows.length) return [];
@@ -286,7 +277,7 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${this.archivedOpen ? "down" : "right"}.svg`).size(11).flex_none())
       .child(svg("mods/workspace-chrome/archive.svg").size(13).flex_none())
       .child(div().flex_1().truncate().child("Archived"))
-      .when(rows.some((r) => r.w.status === "blocked"), el => el.child(div().size(6).rounded_full().flex_none().bg(t.blocked)))
+      .when(rows.some((r) => r.w.status === "blocked"), el => el.child(statusMark(t, "blocked", 11, "sidebar", "guide-spaces")))
       .child(div().flex_none().child(String(rows.length)));
     return [head, ...(this.archivedOpen ? rows.map((r) => this.row(r, t, true)) : [])];
   }
@@ -332,7 +323,7 @@ export default class Spaces extends View {
     });
   }
 
-  // Right of the name: ahead/behind pills, a dot when blocked, and the key cap: on every row for
+  // Right of the name: ahead/behind pills, the blocked mark, and the key cap: on every row for
   // "always", on the hovered row for "modifier" (a mod cannot see modifier keys), never for "off".
   // The hovered row swaps its pills for the archive button (restore, in Archived); an archived row has no key cap.
   signals({ w, i, g, archived }, t) {
@@ -343,7 +334,7 @@ export default class Spaces extends View {
     return h_flex().flex_none().gap(5).items_center()
       .when(!hot && Boolean(g) && g.ahead > 0, (el) => el.child(pill(`\u2191${g.ahead}`, t.ansi2)))
       .when(!hot && Boolean(g) && g.behind > 0, (el) => el.child(pill(`\u2193${g.behind}`, t.ansi1)))
-      .when(w.status === "blocked", (el) => el.child(div().size(6).rounded_full().flex_none().bg(t.blocked)))
+      .when(w.status === "blocked", (el) => el.child(statusMark(t, "blocked", 11, "sidebar", "guide-spaces")))
       .when(hot, (el) => el.child(this.rowButton(w, archived, t)))
       .when(cap, (el) => el.child(keycap(t, `\u2303${i + 1}`)));
   }
@@ -429,9 +420,18 @@ export default class Spaces extends View {
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
           .when(!tree, el => el.child(h_flex().size(20).flex_none().rounded(RADIUS.control).bg(alpha(fill, 0.2)).items_center().justify_center().text_size(11).font_bold().text_color(markLetter(fill, t)).child([...w.name][0]?.toUpperCase() ?? "?")))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).when(on, el => el.font_medium()).child(w.name))
+          .child(div().flex_auto().min_w(60).truncate().text_color(t.foreground).when(on, el => el.font_medium()).child(w.name))
+          .when(on && Boolean(g?.branch), el => el.child(this.chip(g.branch, t)))
           .child(this.signals({ w, i, g, archived }, t)),
       );
+  }
+
+  // The selected row's branch: icon and name, as wide as the name needs up to 90 px. It shrinks
+// first (factor 1000, never below its icon); the space name, factor 1, truncates last.
+  chip(branch, t) {
+    return h_flex().max_w(90).min_w(24).flex_shrink(1000).h(18).px(6).gap(4).items_center().rounded(RADIUS.control).bg(tokens(t).pill).text_size(11).text_color(t.muted)
+      .child(svg("mods/workspace-chrome/branch.svg").size(11).flex_none())
+      .child(div().min_w(0).truncate().child(branch));
   }
 
   archivedIds() {
@@ -450,7 +450,7 @@ export default class Spaces extends View {
       .hover((s) => s.bg(tokens(t).pill))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
-      .child(div().text_color(tone(t, w.status)).child(glyph(w.status)));
+      .when(w.status === "blocked" || w.status === "done", (el) => el.child(statusMark(t, w.status, 11, w.active ? "raised" : "sidebar", "guide-spaces")));
   }
 
   render() {

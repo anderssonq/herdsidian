@@ -192,7 +192,7 @@ test("AC6 with all widths known the pill sits at the third tab: widths before pl
   m.fire(WIDTHS);
   const pill = m.pill();
   assert.ok(pill, "the pill is drawn");
-  assert.equal(styleOf(pill, "left"), 104);
+  assert.equal(styleOf(pill, "left"), 108);
   assert.equal(styleOf(pill, "w"), 80);
 });
 
@@ -227,7 +227,7 @@ test("AC6 an active change in the same space slides with 180 ms ease-out on left
   setSpaces([{ id: "s1", name: "alpha", active: true, tabs: tabsList("t3") }]);
   m.render();
   const pill = m.pill();
-  assert.equal(styleOf(pill, "left"), 104);
+  assert.equal(styleOf(pill, "left"), 108);
   assert.equal(styleOf(pill, "w"), 80);
   assert.deepEqual(transitionOf(pill, "left"), SLIDE);
   assert.deepEqual(transitionOf(pill, "width"), SLIDE);
@@ -242,7 +242,7 @@ test("AC6 a space change places the pill with no transition", () => {
     other,
   ]);
   m.render();
-  assert.equal(styleOf(m.pill(), "left"), 104);
+  assert.equal(styleOf(m.pill(), "left"), 108);
   assert.equal(transitionOf(m.pill(), "left"), undefined);
   assert.equal(transitionOf(m.pill(), "width"), undefined);
 });
@@ -259,7 +259,7 @@ test("AC6 a tab added places the pill with no transition", () => {
     },
   ]);
   m.render();
-  assert.equal(styleOf(m.pill(), "left"), 104);
+  assert.equal(styleOf(m.pill(), "left"), 108);
   assert.equal(transitionOf(m.pill(), "left"), undefined);
   assert.equal(transitionOf(m.pill(), "width"), undefined);
 });
@@ -276,7 +276,7 @@ test("AC6 a tab closed before the active one places the pill with no transition"
     },
   ]);
   m.render();
-  assert.equal(styleOf(m.pill(), "left"), 42);
+  assert.equal(styleOf(m.pill(), "left"), 44);
   assert.equal(transitionOf(m.pill(), "left"), undefined);
   assert.equal(transitionOf(m.pill(), "width"), undefined);
 });
@@ -293,7 +293,7 @@ test("AC6 a tab moved places the pill with no transition", () => {
     },
   ]);
   m.render();
-  assert.equal(styleOf(m.pill(), "left"), 42);
+  assert.equal(styleOf(m.pill(), "left"), 44);
   assert.equal(styleOf(m.pill(), "w"), 80);
   assert.equal(transitionOf(m.pill(), "left"), undefined);
   assert.equal(transitionOf(m.pill(), "width"), undefined);
@@ -303,7 +303,7 @@ test("AC6 at zoom 2 the reported sizes are halved", () => {
   zoom = 2;
   const m = mount();
   m.fire({ t1: 80, t2: 120, t3: 160, t4: 200 });
-  assert.equal(styleOf(m.pill(), "left"), 104);
+  assert.equal(styleOf(m.pill(), "left"), 108);
   assert.equal(styleOf(m.pill(), "w"), 80);
 });
 
