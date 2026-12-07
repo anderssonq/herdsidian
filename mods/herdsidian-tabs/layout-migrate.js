@@ -3,11 +3,8 @@
 // Pure but for syncLayout's injected read and write: Node tests import it.
 // It changes a file only when it has the exact 1.12 shape (five ids, each once, with their mods and props),
 // and then only the fields 1.13 changes: the status bar goes, the headers and the footer get their new
-// heights, the footer moves to herdsidian-status, the gutter padding and the lights move, and a Search
-// block comes after the brand. Every other field (glass, theme, sizes, a person's edits) stays.
-
-// The Search row added after the brand block (38 px: 4 + 30 + 4).
-const SEARCH = { id: "sidebar-search", type: "block", content: { mod: "herdsidian-chrome", props: { search: true } }, size: { px: 38 } };
+// heights, the footer moves to herdsidian-status, and the gutter padding and the lights move. Every other
+// field (glass, theme, sizes, a person's edits) stays.
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -71,11 +68,6 @@ export function migrateLayout(text) {
     footer.node.content.mod = "herdsidian-status";
     body.node.padding = [2, 4];
     if (Object.hasOwn(tree, "traffic_lights")) tree.traffic_lights = [16, 13];
-    if (!findAll(tree, SEARCH.id).length) {
-      const siblings = brand.parent.children;
-      // A JSON copy: Herdr's QuickJS has no structuredClone.
-      siblings.splice(siblings.indexOf(brand.node) + 1, 0, JSON.parse(JSON.stringify(SEARCH)));
-    }
     return { text: JSON.stringify(tree, null, 2) + "\n", changed: true };
   } catch {
     return same;

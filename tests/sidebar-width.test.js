@@ -17,8 +17,8 @@ beforeEach(() => {
   localStorage.removeItem("width");
 });
 
-// AC8: the 1.13 layout tree, written as data (L1, L2, L4, P1): no status block, brand 40, a Search block
-// of 38 px after it, tabs 38, footer 44 on herdsidian-status, work-body padding [2, 4], lights [16, 13].
+// AC8: the 1.13 layout tree, written as data (L1, L2, L4, P1): no status block, brand 40 (Search is in its row, no block of its own),
+// tabs 38, footer 44 on herdsidian-status, work-body padding [2, 4], lights [16, 13].
 const EXPECTED_LAYOUT = {
   id: "root",
   type: "row",
@@ -33,12 +33,6 @@ const EXPECTED_LAYOUT = {
           content: { mod: "herdsidian-chrome" },
           size: { px: 40 },
           window_drag: true,
-        },
-        {
-          id: "sidebar-search",
-          type: "block",
-          content: { mod: "herdsidian-chrome", props: { search: true } },
-          size: { px: 38 },
         },
         {
           id: "sidebar-lists",

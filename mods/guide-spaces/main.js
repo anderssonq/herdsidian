@@ -7,12 +7,12 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, keys } from "herdr";
 import { tokens, alpha, markLetter, RADIUS } from "./tokens.js";
 import { narrow } from "./layout.js";
 import { keycap, statusMark } from "./ui.js";
 import { settings } from "./settings.js";
-import { showKeyHint } from "./keys.js";
+import { showKeyHint, keyHint } from "./keys.js";
 import { ARCHIVE_KEY, readArchive, withArchived, withoutArchived, prunedSpaces, endIndex, restoreIndex, stray } from "./archive.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
@@ -434,6 +434,17 @@ export default class Spaces extends View {
       .child(div().min_w(0).truncate().child(branch));
   }
 
+  // The rail's way into the palette: a 28 px icon button above the first row. Tooltip "Search" and its key
+  // unless Key hints is off.
+  railSearch(t) {
+    const chord = settings().keyHints === "off" ? null : keyHint(keys(), "mod.open:herdsidian", shared("layout"));
+    return div().id("spaces-rail-search").size(28).flex_none().flex().items_center().justify_center().rounded(RADIUS.control)
+      .text_color(t.muted).cursor_pointer().hover((s) => s.bg(tokens(t).pill).text_color(t.foreground))
+      .tooltip(chord ? `Search · ${chord}` : "Search")
+      .on_click((_e, cx) => { cx.stop_propagation(); run("mod.open", { name: "herdsidian" }); })
+      .child(svg("mods/workspace-chrome/search.svg").size(14));
+  }
+
   archivedIds() {
     return new Set(readArchive(shared(ARCHIVE_KEY)).spaces);
   }
@@ -483,6 +494,7 @@ export default class Spaces extends View {
         .when(collapsed, el => el.justify_center())
         .child(div().id("space-new").size(22).flex_none().flex().items_center().justify_center().rounded(RADIUS.control).hover(s => s.bg(k.pill).text_color(t.foreground))
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
+      .when(collapsed, el => el.child(h_flex().flex_none().px(8).child(this.railSearch(t))))
       .child(v_flex().flex_1().min_h(0).px(8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
         .children(hide ? [] : [...this.grouped(t, collapsed, hidden), ...(collapsed ? [] : this.archivedSection(t, hidden))]));

@@ -281,7 +281,7 @@ export default class Tabs extends View {
           else run("tab.select", { id: c.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(c.status), el => el.child(statusMark(t, c.status, 12, c.active ? "raised" : "tabs", "herdsidian-tabs", { spin: false })))
+        .when(Boolean(c.status), el => el.child(statusMark(t, c.status, 12, c.active ? "raised" : "tabs", "herdsidian-tabs")))
         .when(Boolean(program?.icon), el => el.child(icon(program, 14, c.active ? t.foreground : t.muted)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         // The tab's key (see `key`).

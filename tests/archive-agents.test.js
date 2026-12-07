@@ -96,9 +96,10 @@ test("AC-26: an archived agent is in no group and no count; the folded header fo
   const order = ids(folded);
   assert.equal(byId(folded, "pinned"), null);
   assert.ok(!order.includes("ag-t1"));
-  // D1: the Idle section has no title row and no count; its two rows (not the archived t1) share one 2 px rail.
-  const holder = walk(folded).find((n) => n.kids.some((k) => k.calls && call(k, "w")?.[0] === 2 && call(k, "bg")));
-  assert.ok(holder, "the Idle section has a rail");
+  // D1, Q9: no title row and no count; its two rows (not the archived t1) share one rail button.
+  const rail = byId(folded, "rail-sec-1");
+  assert.ok(rail, "the Idle section has a rail button");
+  const holder = walk(folded).find((n) => n.kids.includes(rail));
   assert.deepEqual(ids(holder).filter((id) => /^ag-t\d$/.test(id)), ["ag-t2", "ag-t3"]);
   assert.ok(order.indexOf("ag-archived") > order.indexOf("ag-t3"));
   assert.deepEqual(texts(byId(folded, "ag-archived")).filter((s) => s === "Archived" || /^\d+$/.test(s)), ["Archived", "1"]);

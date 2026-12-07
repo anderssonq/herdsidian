@@ -1,6 +1,8 @@
-// Herdsidian 1.13.0, Agents division (D1 to D6, S2, S3): the status sections of the Priority view have no title and
-// no fold, a 2 px rail in the status color of the row's RANK groups their rows; Pinned, Grouped by space and
-// Archived keep their title and fold and get a rail per run of rows with one rank; the rail has no rails.
+// Herdsidian 1.13.0, Agents division (D1 to D6, S2, S3, Q9 variant B): the status sections of the Priority view have no
+// title row; the 2 px rail in the status color of the row's RANK is a button (`rail-sec-N`, 6 px hit area, widens to
+// 4 px on hover, tooltip and label "Fold <status>") that folds its section; folded, the section is one line: the rail
+// plus a button `open-sec-N` "<status> · <count> ▸" that opens it. Pinned, Grouped by space and Archived keep their
+// title and fold and get a rail per run of rows with one rank; the collapsed rail has no headers and no rails.
 //
 // What this file assumes of the build (the plan names these, the markup is the coder's):
 // - a rail is a node with `w(2)` and a `bg(color)`, whose parent holds the rows of the run (sub-agent rows too);
@@ -10,7 +12,7 @@
 //   an element sized to the mark; working turns with spin(900).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { state, fakeCx, walk } from "./support/mod-stubs.js";
+import { state, fakeCx, element, walk } from "./support/mod-stubs.js";
 import { themeOf } from "./support/themes.js";
 
 const stubs = globalThis.__herdsidianStubs;
@@ -63,7 +65,10 @@ const isBar = (n) => call(n, "w")?.[0] === 2 && Boolean(call(n, "bg"));
 const ROW = /^(ag-t\d+|sub-t\d+(\.\d+)*)$/;
 const rowsIn = (node) => walk(node).map((n) => call(n, "id")?.[0]).filter((id) => ROW.test(id ?? ""));
 const parentOf = (tree, node) => walk(tree).find((n) => n.kids.includes(node)) ?? null;
-const runs = (tree) => walk(tree).filter(isBar).map((bar) => ({ bar, color: call(bar, "bg")[0], rows: rowsIn(parentOf(tree, bar)) }));
+// The rail of a Priority section is a button (id rail-sec-N) that holds the bar; its run is what the button's parent holds.
+const railRoot = (tree, bar) => chain(tree, bar).find((n) => /^rail-sec-\d$/.test(call(n, "id")?.[0] ?? "")) ?? bar;
+const allRuns = (tree) => walk(tree).filter(isBar).map((bar) => ({ bar, root: railRoot(tree, bar), color: call(bar, "bg")[0], rows: rowsIn(parentOf(tree, railRoot(tree, bar))) }));
+const runs = (tree) => allRuns(tree).filter((r) => r.rows.length > 0);
 const runOf = (tree, rowId) => runs(tree).find((r) => r.rows.includes(rowId));
 
 // Two rows are 8 px apart when the nearest common parent has gap 8, or the second one's holder has mt/pt 8, or the
@@ -74,7 +79,7 @@ function apart8(tree, aId, bId) {
   const p = ca.find((n) => cb.includes(n));
   const a = ca[ca.indexOf(p) - 1], b = cb[cb.indexOf(p) - 1];
   const eight = (node, ...names) => names.some((name) => call(node, name)?.[0] === 8);
-  const spacer = p.kids.slice(p.kids.indexOf(a) + 1, p.kids.indexOf(b)).some((n) => n?.calls && call(n, "h")?.[0] === 8);
+  const spacer = p.kids.slice(p.kids.indexOf(a) + 1, p.kids.indexOf(b)).some((n) => n?.calls && (call(n, "h")?.[0] === 8 || eight(n, "mt", "pt")));
   return eight(p, "gap") || eight(b, "mt", "pt") || eight(a, "mb", "pb") || spacer;
 }
 
@@ -138,15 +143,81 @@ test("RANK_STATUS names the status of each rank, rank 0 is unknown", () => {
 
 // Priority view
 
-test("D1, D2: the Priority sections have no title row and no fold control", () => {
+const NAMES = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
+const hasSvg = (node, name) => walk(node).some((n) => n.kind === "svg" && n.arg === `mods/workspace-chrome/${name}.svg`);
+
+test("D1: the Priority sections have no title row", () => {
   AGENTS = FOUR();
   const tree = mount().tree();
   const list = byId(tree, "ag-list");
   assert.ok(list, "the list is drawn");
   assert.deepEqual(ids(tree).filter((id) => ROW.test(id)), ["ag-t1", "ag-t2", "ag-t3", "ag-t4"], "every agent is still listed");
-  assert.equal(walk(list).filter((n) => /^sec-/.test(call(n, "id")?.[0] ?? "") && n.onClick).length, 0, "no clickable section header");
-  assert.equal(walk(list).filter((n) => call(n, "h")?.[0] === 30).length, 0, "no 30 px title row");
-  assert.equal(walk(list).filter((n) => n.kind === "svg" && /chevron/.test(n.arg)).length, 0, "no fold chevron");
+  assert.deepEqual(ids(list).filter((id) => /^sec-\d$/.test(id)), [], "no section header row");
+  assert.equal(walk(list).filter((n) => [22, 30].includes(call(n, "h")?.[0])).length, 0, "no title-row height");
+  assert.equal(walk(list).filter((n) => n.kind === "svg" && /chevron/.test(n.arg)).length, 0, "no chevron while open");
+});
+
+test("Q9: the rail of each section is a 6 px button that widens to 4 px on hover, with the tooltip and label Fold <status>", () => {
+  AGENTS = FOUR();
+  const tree = mount().tree();
+  for (const [rank, status] of [[4, "blocked"], [3, "done"], [2, "working"], [1, "idle"]]) {
+    const button = byId(tree, `rail-sec-${rank}`);
+    assert.ok(button, `rail-sec-${rank} is drawn`);
+    assert.equal(typeof button.onClick, "function", "a click handler");
+    assert.ok(call(button, "cursor_pointer"), "a button");
+    assert.deepEqual(call(button, "w"), [6], "6 px hit area");
+    const bar = walk(button).find(isBar);
+    assert.ok(bar, "the visible 2 px rail is inside it");
+    assert.deepEqual(call(bar, "bg"), [colorOf(status)], "status color");
+    assert.deepEqual(call(button, "tooltip"), [`Fold ${NAMES[rank]}`]);
+    assert.deepEqual(call(button, "accessibility_label"), [`Fold ${NAMES[rank]}`]);
+    const widens = walk(button).some((n) => { const h = call(n, "hover"); if (!h) return false; const el = element("div"); h[0](el); return call(el, "w")?.[0] === 4; });
+    assert.ok(widens, "a hover state sets the rail to 4 px");
+  }
+});
+
+test("Q9: the rail button's tooltip and label say Open <status> when the section is folded; the button itself has a hover style", () => {
+  AGENTS = FOUR();
+  const m = mount();
+  const open = byId(m.tree(), "rail-sec-2");
+  assert.ok(open, "rail-sec-2 is drawn");
+  assert.ok(call(open, "hover"), "the 6 px button has its own hover style, not only the inner bar");
+  m.view.folded.add("sec-2");
+  const folded = byId(m.tree(), "rail-sec-2");
+  assert.ok(folded, "the rail stays beside the folded line");
+  assert.deepEqual(call(folded, "tooltip"), ["Open Working"]);
+  assert.deepEqual(call(folded, "accessibility_label"), ["Open Working"]);
+  assert.deepEqual(call(open, "tooltip"), ["Fold Working"]);
+});
+
+test("Q9: a click on the rail folds the section to one line, and the line's button opens it again (same fold store)", () => {
+  AGENTS = [agent("t1", 4, "blocked"), agent("t2", 3, "working"), agent("t3", 2, "working"), agent("t4", 1, "idle")];
+  const m = mount();
+  byId(m.tree(), "rail-sec-2").onClick({}, m.cx);
+  const folded = m.tree();
+  assert.ok(m.view.folded.has("sec-2"), "the Set that Pinned and the space groups use");
+  assert.deepEqual(ids(folded).filter((id) => ROW.test(id)), ["ag-t1", "ag-t4"], "the rows are hidden");
+  const line = byId(folded, "open-sec-2");
+  assert.ok(line, "open-sec-2, the one-line button, is drawn");
+  assert.ok(texts(line).some((s) => s.startsWith("Working · 2")), "Working · 2");
+  assert.ok(texts(line).some((s) => s.includes("▸")) || hasSvg(line, "chevron-right"), "a ▸");
+  assert.ok(byId(folded, "rail-sec-2"), "the rail stays beside the line");
+  assert.deepEqual(allRuns(folded).filter((r) => r.rows.length).map((r) => r.rows), [["ag-t1"], ["ag-t4"]]);
+  line.onClick({}, m.cx);
+  const open = m.tree();
+  assert.ok(!m.view.folded.has("sec-2"));
+  assert.equal(byId(open, "open-sec-2"), null);
+  assert.deepEqual(runs(open).map((r) => r.rows), [["ag-t1"], ["ag-t2", "ag-t3"], ["ag-t4"]]);
+});
+
+test("Q9: folding one section leaves the others open; the sections stay 8 px apart", () => {
+  AGENTS = FOUR();
+  const m = mount();
+  byId(m.tree(), "rail-sec-3").onClick({}, m.cx);
+  const tree = m.tree();
+  assert.deepEqual(ids(tree).filter((id) => ROW.test(id)), ["ag-t1", "ag-t3", "ag-t4"]);
+  assert.ok(apart8(tree, "ag-t1", "rail-sec-3"), "Needs you to the folded Done line");
+  assert.ok(apart8(tree, "rail-sec-3", "rail-sec-2"), "the folded Done line to Working");
 });
 
 test("D1: one 2 px rail per status section, around its rows, in the color of its status", () => {
@@ -172,15 +243,17 @@ test("D1: the rail fills the run, so it has no fixed pixel height", () => {
   for (const { bar } of found) assert.notEqual(typeof call(bar, "h")?.[0], "number");
 });
 
-test("D1: the rail stretches to the height of its run (h_flex centers its children, so it must opt out)", () => {
+test("D1: the rail stretches to the height of its run (h_flex centers its children, so each level must opt out)", () => {
   AGENTS = [agent("t1", 3, "blocked"), agent("t2", 2, "blocked"), agent("t3", 1, "idle")];
   const tree = mount().tree();
-  const found = runs(tree);
+  const found = allRuns(tree);
   assert.ok(found.length > 0, "there are rails");
-  const STRETCH = ["self_stretch", "h_full", "items_stretch"];
-  for (const { bar } of found) {
-    const holder = parentOf(tree, bar);
-    assert.ok(STRETCH.some((name) => call(bar, name) || call(holder, name)), "the rail has self_stretch or h_full, or its container has items_stretch");
+  const stretches = (n) => Boolean(call(n, "self_stretch") || call(n, "h_full") || call(parentOf(tree, n), "items_stretch"));
+  for (const { bar, root } of found) {
+    for (const level of chain(tree, bar).slice(0, chain(tree, bar).indexOf(root) + 1)) {
+      assert.ok(stretches(level), "the bar and its button have self_stretch or h_full, or their container has items_stretch");
+    }
+    assert.notEqual(typeof call(root, "h")?.[0], "number", "no fixed height");
   }
 });
 
@@ -234,13 +307,16 @@ test("D4: a sub-agent row is inside its parent's rail", () => {
   assert.deepEqual(runOf(tree, "ag-t2")?.rows, ["ag-t2"]);
 });
 
-test("D2: a stored fold of a status section hides nothing", () => {
+test("Q9: a stored fold of a status section hides its rows and shows its one line", () => {
   AGENTS = FOUR();
   const m = mount();
-  for (const id of ["sec-4", "sec-3", "sec-2", "sec-1"]) m.view.folded.add(id);
+  m.view.folded.add("sec-2");
+  m.view.folded.add("sec-1");
   const tree = m.tree();
-  assert.deepEqual(ids(tree).filter((id) => ROW.test(id)), ["ag-t1", "ag-t2", "ag-t3", "ag-t4"]);
-  assert.equal(runs(tree).length, 4);
+  assert.deepEqual(ids(tree).filter((id) => ROW.test(id)), ["ag-t1", "ag-t2"]);
+  assert.ok(texts(byId(tree, "open-sec-2")).some((s) => s.startsWith("Working · 1")));
+  assert.ok(texts(byId(tree, "open-sec-1")).some((s) => s.startsWith("Idle · 1")));
+  assert.equal(runs(tree).length, 2);
 });
 
 // Pinned, Grouped by space, Archived
@@ -303,6 +379,7 @@ test("D6: the collapsed rail draws no rails, its sections are 8 px apart and its
   AGENTS = [agent("t1", 4, "blocked"), agent("t2", 3, "working"), agent("t3", 2, "working"), agent("t4", 1, "idle")];
   const tree = mount().tree();
   assert.equal(walk(tree).filter(isBar).length, 0, "no rails");
+  assert.deepEqual(ids(tree).filter((id) => /^(rail-|open-)?sec-/.test(id)), [], "no section headers, rail buttons or fold lines");
   assert.ok(apart8(tree, "ag-t1", "ag-t2"), "Needs you to Working");
   assert.ok(apart8(tree, "ag-t3", "ag-t4"), "Working to Idle");
   assert.ok(!apart8(tree, "ag-t2", "ag-t3"), "two rows of one section");
