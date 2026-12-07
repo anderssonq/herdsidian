@@ -2,7 +2,7 @@
 // Each mod that uses it carries a byte-identical copy as mods/<mod>/ui.js (`npm run lint` checks it).
 // Imports gpui-kit, so Node tests do not import it.
 import { PathBuilder, Background, div, svg, image } from "gpui-kit";
-import { GLOW_ANGLE, PULSE, RADIUS, alpha, dotOffset, statusDot, tokens } from "./tokens.js";
+import { GLOW_ANGLE, RADIUS, alpha, dotOffset, statusColor, tokens } from "./tokens.js";
 
 const FULL = [[0, 0], ["100%", 0], ["100%", "100%"], [0, "100%"]];
 
@@ -12,38 +12,30 @@ export const glow = (k) => globalThis.window
   .paint_path(PathBuilder.fill().add_polygon(FULL).build(), Background.linear_gradient(GLOW_ANGLE, k.glow, k.glowEnd))
   .absolute().top(0).left(0).size_full();
 
-// The dot texture of the 52 px header band, tinted by k.dot. `mod` is the mod that ships
+// The dot texture of the 40 px header band, tinted by k.dot. `mod` is the mod that ships
 // header-dots.svg, `blockX` the block's left edge in the window. The block must clip.
 export const headerDots = (k, mod, blockX = 0) => svg(`mods/${mod}/header-dots.svg`)
-  .w(2400).h(52).absolute().top(0).left(-dotOffset(blockX)).text_color(k.dot);
+  .w(2400).h(40).absolute().top(0).left(-dotOffset(blockX)).text_color(k.dot);
 
-// The status dot: a fill, or a ring for idle; working pulses unless { pulse: false }. `size` px
-// round, `margin` px either side (none by default). The options object may take the margin's place.
-export const dot = (t, status, size, margin = 0, opts = {}) => {
-  if (margin && typeof margin === "object") [margin, opts] = [0, margin];
-  const { pulse = true } = opts;
-  const d = statusDot(t, status);
-  return div().size(size).flex_none().rounded_full()
-    .when(margin > 0, (el) => el.mx(margin))
-    .when(Boolean(d.fill), (el) => el.bg(d.fill))
-    .when(Boolean(d.ring), (el) => el.border(1.5).border_color(d.ring))
-    .when(pulse && d.pulse, (el) => el.loop("opacity", PULSE));
+// The status mark: a `size` px shape from mods/<mod>/status/, tinted with statusColor for the `surface` it sits on.
+// Working is an open arc that turns (unless { spin: false }), blocked a triangle plus a "!" layer in the ink, done a
+// check, idle a pause, anything else a dash.
+export const statusMark = (t, status, size, surface, mod, { spin = true } = {}) => {
+  const shape = ["working", "blocked", "done", "idle"].includes(status) ? status : "unknown";
+  const { color, ink } = statusColor(t, shape, surface);
+  const layer = (name, tint) => svg(`mods/${mod}/status/${name}.svg`).size(size).flex_none().text_color(tint);
+  const base = layer(shape, color);
+  return div().size(size).flex_none().relative()
+    .child(shape === "working" && spin ? base.spin(900) : base)
+    .when(shape === "blocked", (el) => el.child(layer("blocked-mark", ink).absolute().top(0).left(0)));
 };
 
-// The "!" mark: a `size` px round t.blocked circle with a centered "!" in `surface`, the
-// color of whatever lies under it.
-export const alertMark = (t, size, surface) => div()
-  .size(size).flex_none().rounded_full().bg(t.blocked)
-  .flex().items_center().justify_center()
-  .text_size(Math.max(8, Math.min(9, Math.round(size * 0.7)))).font_weight(800).text_color(surface)
-  .child("!");
-
-// The shared "Needs you" pill: blockedSoft tint, no border, "!" mark first. A plain element,
+// The shared "Needs you" pill: blockedSoft tint, no border, the blocked mark first. A plain element,
 // so the caller can add .id / .on_click / .tooltip.
-export const needsPill = (t, k, surface, label = "Needs you") => div()
+export const needsPill = (t, k, surface, mod, label = "Needs you") => div()
   .flex_none().h(18).px(7).gap(5).flex().items_center().rounded(RADIUS.control).bg(k.blockedSoft)
   .text_size(11).font_weight(500).text_color(t.blocked)
-  .child(alertMark(t, 11, surface))
+  .child(statusMark(t, "blocked", 11, surface, mod))
   .child(label);
 
 // The shortcut that reaches a thing, as a small key cap (h 18, radius 4, hairline, 10.5 px muted).

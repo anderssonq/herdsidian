@@ -8,7 +8,7 @@ import { element, fakeCx, findById, walk } from "./support/mod-stubs.js";
 globalThis.__herdsidianStubs["gpui-kit"].image = (path) => element("image", path);
 
 const { cardView, moreRow } = await import("../mods/herdsidian-toast/card-view.js");
-const { alpha, RADIUS } = await import("../mods/herdsidian-toast/tokens.js");
+const { alpha, RADIUS, statusColor } = await import("../mods/herdsidian-toast/tokens.js");
 
 const T = { foreground: "#eeeeee", background: "#111111", popover: "#202020", solid: "#dddddd", solid_foreground: "#101010", done: "#00cc66",
   blocked: "#ffaa00", accent: "#ff00aa", muted: "#999999", chrome: "#222222", canvas: "#333333", raised: "#2a2a2a", dim: "#555555", ansi5: "#aa00ff" };
@@ -40,13 +40,18 @@ test("C1 the tile and the badge follow the kind", () => {
   const ring = findById(done, "toast-badge-7");
   assert.ok(has(ring, "bg", T.popover));
   assert.ok(has(ring, "size", 12));
-  assert.ok(walk(ring).some((n) => has(n, "size", 8) && has(n, "bg", T.done)));
+  assert.ok(walk(ring).some((n) => n.kind === "svg" && n.arg === "mods/herdsidian-toast/status/done.svg"), "the done mark is the check svg");
+  assert.ok(walk(ring).some((n) => n !== ring && (has(n, "size", 11) || has(n, "size", 12))), "the mark is 11 or 12 px, never below 11, and fits the 12 px ring");
+  assert.equal(walk(ring).filter((n) => n !== ring && has(n, "rounded_full")).length, 0, "no round status dot in the ring");
 
   const blocked = view(card({ kind: "blocked", ttl: null, expires: null }));
   const bring = findById(blocked, "toast-badge-7");
   assert.ok(has(bring, "bg", T.popover));
   assert.ok(has(bring, "size", 16));
-  assert.ok(walk(bring).some((n) => has(n, "size", 12) && has(n, "bg", T.blocked) && texts(n).includes("!")));
+  assert.ok(walk(bring).some((n) => n.kind === "svg" && n.arg === "mods/herdsidian-toast/status/blocked.svg"), "the blocked mark is the triangle svg");
+  assert.ok(walk(bring).some((n) => n.kind === "svg" && n.arg === "mods/herdsidian-toast/status/blocked-mark.svg"), "the \"!\" is its own svg layer");
+  assert.ok(!walk(bring).some((n) => texts(n).includes("!")), "no \"!\" text");
+  assert.equal(walk(bring).filter((n) => n !== bring && has(n, "rounded_full")).length, 0, "no round status dot in the ring");
 
   const login = view(card({ kind: "error", login: "hc machine login devbox", ttl: null, expires: null }));
   assert.ok(has(findById(login, "toast-tile-7"), "bg", alpha(T.blocked, 0.15)));
@@ -181,7 +186,8 @@ test("C5 colors come from the theme through alpha(), and the lint passes", () =>
       }
     }
   }
-  const allowed = new Set([...Object.values(T), ...Object.values(T).flatMap((v) => [.06, .07, .1, .12, .15, .18, .25, .35].map((x) => alpha(v, x)))]);
+  const pushed = ["done", "blocked"].flatMap((status) => Object.values(statusColor(T, status, "popover")));
+  const allowed = new Set([...Object.values(T), ...pushed, ...Object.values(T).flatMap((v) => [.06, .07, .1, .12, .15, .18, .25, .35].map((x) => alpha(v, x)))]);
   for (const color of used) assert.ok(allowed.has(color), `${color} is not a theme token`);
   const more = moreRow(3, T, () => {});
   assert.ok(has(more, "bg", alpha(T.foreground, 0.06)) && has(more, "rounded", RADIUS.card) && has(more, "h", 28));

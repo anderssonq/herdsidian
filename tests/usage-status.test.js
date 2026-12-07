@@ -1,5 +1,5 @@
-// V3: Usage in the status bar (the focused pane's provider in full, the others compact) and the
-// ⌘J key cap on the "Needs you" pill. Pure logic first, then the real status mod against stubs.
+// V3: Usage in the sidebar footer (a ring and the percent of the focused pane's provider; the card
+// lists the others) and the Needs you pill that left the footer. Pure logic first, then the real status mod against stubs.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { state, fakeCx, settle, element, walk, findById, svgPaths } from "./support/mod-stubs.js";
@@ -18,7 +18,8 @@ stubs.herdr.theme = () => new Proxy(T, { get: (target, key) => (typeof key === "
 
 const { default: Status } = await import("../mods/herdsidian-status/main.js");
 const { focusedProgramKey, primaryKey, orderedProviders, reading, NO_READING, HIGH_PERCENT } = await import("../mods/herdsidian-status/usage-status.js");
-const { tokens, RADIUS } = await import("../mods/herdsidian-status/tokens.js");
+const tokensMod = await import("../mods/herdsidian-status/tokens.js");
+const { tokens, RADIUS } = tokensMod;
 const k = tokens(T);
 
 const AGENTS = [
@@ -133,8 +134,7 @@ test("AC-V3.1: the primary provider follows the focused pane: claude, codex, ope
     const primary = findById(control(view), "usage-primary");
     assert.ok(primary, `${key}: a primary part`);
     assert.deepEqual(svgPaths(primary), [`icons/${key}.svg`]);
-    const others = ["claude", "codex", "opencode"].filter((x) => x !== key);
-    assert.deepEqual(svgPaths(control(view)), [`icons/${key}.svg`, ...others.map((x) => `icons/${x}.svg`)]);
+    assert.deepEqual(svgPaths(control(view)), [`icons/${key}.svg`], "the pill shows one provider (Q6)");
   }
 });
 
@@ -150,7 +150,7 @@ test("the primary is the first installed provider when the focused pane runs no 
   assert.deepEqual(svgPaths(findById(control(view), "usage-primary")), ["icons/codex.svg"]);
 });
 
-test("the control: h 20, RADIUS.control, 11 px, never shrinks; the divider is 1 x 12 in k.line", async () => {
+test("the control: h 20, RADIUS.control, 11 px, never shrinks, and has no divider", async () => {
   const { view } = await start();
   const c = control(view);
   assert.equal(c.nodeId, "usage");
@@ -158,65 +158,59 @@ test("the control: h 20, RADIUS.control, 11 px, never shrinks; the divider is 1 
   assert.equal(call(c, "rounded"), RADIUS.control);
   assert.equal(call(c, "text_size"), 11);
   assert.ok(c.calls.some(([n]) => n === "flex_none"));
-  const divider = findById(c, "usage-divider");
-  assert.equal(call(divider, "w"), 1);
-  assert.equal(call(divider, "h"), 12);
-  assert.equal(lastCall(divider, "bg"), k.line);
+  assert.equal(findById(c, "usage-divider"), null);
 });
 
-test("before the first hover every provider shows the dash, the primary has no bar, and nothing is fetched", async () => {
+test("before the first hover the pill shows the primary's icon and the dash, no ring and no bar, and nothing is fetched", async () => {
   focusProgram("codex");
   const { view } = await start();
   await settle();
   assert.equal(calls.length, 0);
   const c = control(view);
-  assert.deepEqual(svgPaths(c), ["icons/codex.svg", "icons/claude.svg", "icons/opencode.svg"]);
-  assert.deepEqual(textsOf(c).filter((t) => t !== "5 h" && t !== "7 d"), ["–", "–", "–"]);
+  assert.deepEqual(svgPaths(c), ["icons/codex.svg"]);
+  assert.deepEqual(textsOf(c), ["–"]);
   assert.equal(findById(c, "usage-bar"), null);
 });
 
-test("after a hover the primary shows percent, 40 x 4 bar and window label; the others show compact numbers", async () => {
+test("after a hover the pill is the ring and the percent only: no bar, no window label, no other provider", async () => {
   focusProgram("claude");
   const { view } = await start();
   await hover(view);
   const c = control(view);
   const primary = findById(c, "usage-primary");
-  assert.deepEqual(textsOf(primary), ["42%", "5 h"]);
+  assert.deepEqual(textsOf(primary), ["42%"]);
+  assert.deepEqual(svgPaths(primary), ["mods/herdsidian-status/ring/ring-040.svg"]);
   assert.equal(lastCall(findById(primary, "usage-percent"), "text_color"), T.foreground);
-  const bar = findById(primary, "usage-bar");
-  assert.equal(call(bar, "w"), 40);
-  assert.equal(call(bar, "h"), 4);
-  assert.equal(lastCall(bar, "bg"), k.accentTrack);
-  const fill = findById(primary, "usage-fill");
-  assert.equal(call(fill, "w"), "42%");
-  assert.equal(lastCall(fill, "bg"), T.accent);
-  assert.ok(svgPaths(primary).length === 1 && call(primary, "gap") === 6);
-  assert.equal(lastCall(findById(primary, "usage-label"), "text_color"), T.muted);
-  assert.deepEqual(textsOf(findById(c, "usage-other-codex")), ["61%"]);
-  assert.deepEqual(textsOf(findById(c, "usage-other-opencode")), ["$30.95"]);
-  assert.equal(findById(c, "usage-other-claude"), null, "the primary is not repeated");
-  assert.equal(lastCall(findById(c, "usage-other-codex"), "text_color"), T.muted);
+  for (const id of ["usage-bar", "usage-fill", "usage-label", "usage-other-codex", "usage-other-opencode", "usage-other-claude"]) {
+    assert.equal(findById(c, id), null, id);
+  }
+  assert.deepEqual(textsOf(c), ["42%"]);
 });
 
-test("an opencode primary shows its 7-day cost and the 7 d label, without a bar", async () => {
+test("an opencode primary shows its 7-day cost after its icon, without a ring, a bar or a label", async () => {
   focusProgram("opencode");
   const { view } = await start();
   await hover(view);
   const primary = findById(control(view), "usage-primary");
-  assert.deepEqual(textsOf(primary), ["$30.95", "7 d"]);
+  assert.deepEqual(textsOf(primary), ["$30.95"]);
+  assert.deepEqual(svgPaths(primary), ["icons/opencode.svg"]);
   assert.equal(findById(primary, "usage-bar"), null);
+  assert.equal(findById(primary, "usage-label"), null);
 });
 
-test("at 90 % and over the percent and the fill are t.blocked and an alert mark comes first", async () => {
+test("at 90 % and over the ring and the percent use the blocked color pushed for the sidebar", async () => {
+  assert.equal(typeof tokensMod.statusColor, "function", "statusColor is in tokens.js");
+  const blocked = tokensMod.statusColor(globalThis.__herdsidianStubs.herdr.theme(), "blocked", "sidebar").color;
   claudePercent = 93;
   focusProgram("claude");
   const { view } = await start();
   await hover(view);
   const primary = findById(control(view), "usage-primary");
-  assert.equal(lastCall(findById(primary, "usage-percent"), "text_color"), T.blocked);
-  assert.equal(lastCall(findById(primary, "usage-fill"), "bg"), T.blocked);
-  const texts = textsOf(primary);
-  assert.ok(texts.indexOf("!") >= 0 && texts.indexOf("!") < texts.indexOf("93%"), "the mark is before the percent");
+  assert.equal(lastCall(findById(primary, "usage-percent"), "text_color"), blocked);
+  const ring = walk(primary).find((n) => n.kind === "svg");
+  assert.equal(ring.arg, "mods/herdsidian-status/ring/ring-095.svg");
+  assert.equal(lastCall(ring, "text_color"), blocked);
+  assert.equal(findById(primary, "usage-fill"), null);
 });
 
 test("below 90 % there is no alert mark", async () => {
@@ -227,14 +221,14 @@ test("below 90 % there is no alert mark", async () => {
   assert.ok(!textsOf(control(view)).includes("!"));
 });
 
-test("AC-V3.2: the hover card has the timing, sits above the bar right-aligned and lists every installed provider, primary first, tagged focused pane", async () => {
+test("AC-V3.2: the hover card has the timing, opens above the footer from its left corner and lists every installed provider, primary first, tagged focused pane", async () => {
   focusProgram("codex");
   const { view } = await start();
   await hover(view);
   const hc = hovercard(view);
   assert.equal(call(hc, "open_delay"), 0);
   assert.equal(call(hc, "close_delay"), 150);
-  assert.equal(call(hc, "anchor"), "bottom_right");
+  assert.equal(call(hc, "anchor"), "bottom_left");
   const content = call(hc, "content");
   const text = textsOf(content).join(" | ");
   assert.ok(text.indexOf("Codex") < text.indexOf("Claude Code") && text.indexOf("Claude Code") < text.indexOf("opencode"), text);
@@ -304,52 +298,20 @@ test("the status bar no longer shows the theme name", async () => {
   assert.ok(!textsOf(tree).includes("hs_nord_theme"));
 });
 
-test("the Needs you pill keeps its kids and a ⌘J key cap follows it in a gap-4 wrapper", async () => {
-  state.shared["herdsidian.settings"] = { keyHints: "always" };
-  hooks.agents = [{ pane: "p1", status: "blocked" }];
-  const { view } = await start();
-  const tree = view.render();
-  const pill = findById(tree, "status-needs");
-  assert.equal(pill.kids.at(-1), "Needs you", "the label stays last in the pill");
-  assert.ok(!textsOf(pill).includes("⌘J"), "the cap is not inside the pill");
-  const wrapper = walk(tree).find((n) => n.kids.includes(pill));
-  assert.equal(call(wrapper, "gap"), 4);
-  assert.equal(wrapper.kids.indexOf(pill), 0);
-  assert.deepEqual(textsOf(wrapper.kids[1]), ["⌘J"]);
-  assert.equal(call(wrapper.kids[1], "h"), 18);
-});
-
-test("the key cap shows the bound chord when keys() has one", async () => {
-  hooks.agents = [{ pane: "p1", status: "blocked" }];
+// B4: the Needs you pill and its ⌘J key cap moved to the Agents header (guide-agents); the footer
+// draws neither, whatever the Key hints setting or a bound chord.
+test("B4: the footer draws no Needs you pill and no key cap with blocked agents, for every Key hints value", async () => {
+  hooks.agents = [{ pane: "p1", status: "blocked" }, { pane: "p2", status: "blocked" }];
   state.shared.layout = "herdsidian";
-  state.shared["herdsidian.settings"] = { keyHints: "always" };
   hooks.keys = [{ section: "layout:herdsidian", action: "guide-agents.next-blocked", keys: "cmd-alt-j" }];
-  const { view } = await start();
-  const pill = findById(view.render(), "status-needs");
-  const wrapper = walk(view.render()).find((n) => n.kids.some((x) => x?.nodeId === "status-needs"));
-  assert.deepEqual(textsOf(wrapper.kids[1]), ["⌥⌘J"]);
-  assert.ok(pill);
-});
-
-test("V5: keyHints decides the inline cap and the pill tooltip", async () => {
-  hooks.agents = [{ pane: "p1", status: "blocked" }];
-  const cases = { always: [true, true], modifier: [false, true], off: [false, false] };
-  for (const [mode, [cap, tip]] of Object.entries(cases)) {
+  for (const mode of ["always", "modifier", "off"]) {
     state.shared["herdsidian.settings"] = { keyHints: mode };
     const { view } = await start();
     const tree = view.render();
-    const pill = findById(tree, "status-needs");
-    assert.equal(textsOf(tree).includes("⌘J"), cap, `${mode}: inline cap`);
-    assert.equal(String(call(pill, "tooltip")).includes("⌘J"), tip, `${mode}: tooltip chord`);
+    assert.equal(findById(tree, "status-needs"), null, `${mode}: no pill`);
+    const texts = textsOf(tree);
+    for (const text of ["Needs you", "Needs you · 2", "⌘J", "⌥⌘J"]) assert.ok(!texts.includes(text), `${mode}: ${text}`);
   }
-});
-
-test("V5: the tooltip carries the bound chord when keys() has one", async () => {
-  hooks.agents = [{ pane: "p1", status: "blocked" }];
-  state.shared.layout = "herdsidian";
-  hooks.keys = [{ section: "layout:herdsidian", action: "guide-agents.next-blocked", keys: "cmd-alt-j" }];
-  const { view } = await start();
-  assert.match(String(call(findById(view.render(), "status-needs"), "tooltip")), /⌥⌘J/);
 });
 
 test("turning usageInStatus on later loads the agents lazily, and nothing is fetched before a hover", async () => {
@@ -366,7 +328,7 @@ test("turning usageInStatus on later loads the agents lazily, and nothing is fet
   view.render();
   await settle();
   assert.equal(asked, 1, "on: asked once");
-  assert.deepEqual(svgPaths(control(view)), ["icons/codex.svg", "icons/claude.svg", "icons/opencode.svg"]);
+  assert.deepEqual(svgPaths(control(view)), ["icons/codex.svg"]);
   assert.equal(calls.length, 0, "no security/curl/opencode before the first hover");
 });
 

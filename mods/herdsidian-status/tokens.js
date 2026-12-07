@@ -1,7 +1,7 @@
 // Theme-derived color tokens (ADR-0001). Canonical copy: lib/tokens.js.
 // Each mod carries a byte-identical copy as mods/<mod>/tokens.js (`npm run lint` checks it).
 // Pure: no gpui-kit / herdr imports, so Node tests import it.
-export const PULSE = { from: 0.4, to: 1, period: 1800 }; // .loop("opacity", PULSE)
+export const PULSE = { from: 0.4, to: 1, period: 1800 }; // no mod user; kept for the locked tokens test
 export const GLOW_ANGLE = 180; // top sheen gradient: top to bottom
 
 // Corner radii: .rounded(RADIUS.control) for buttons and inputs, card for cards, overlay for overlays.
@@ -93,7 +93,7 @@ export function tokens(t) {
     accentTrack: alpha(t.accent, 0.12), // working bar track
     highlight: alpha(t.foreground, isLight(t) ? 0.08 : 0.05), // inset top line
     glass: glassSheet(t, t.chrome), // sidebars
-    mainGlass: glassSheet(t, t.canvas), // toolbar, status bar
+    mainGlass: glassSheet(t, t.canvas), // no mod user; kept for the locked tokens test
     line: alpha(t.foreground, 0.07),
     pill: alpha(t.foreground, 0.06), // hover too
     accentSoft: alpha(t.accent, 0.18), // selected rows, folder fill
@@ -253,7 +253,56 @@ export function gitTokens(t) {
   return { lanes, errorText: push(t.blocked, 4.5) };
 }
 
-// Status dot recipe: a fill or a ring, and whether it pulses.
+const isColor = (c) => typeof c === "string" && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i.test(c);
+const STATUS_SURFACES = new Map();
+
+// The backdrops a mark sits on, per surface (the sheet is the glass over white and over black with the glass on).
+function backdropsOf(s, surface) {
+  const k = tokens(s);
+  const glass = s.background === CLEAR;
+  const sheets = glass ? DESKTOPS.map((d) => over(k.glass, d)) : [over(k.glass, s.chrome)];
+  const tinted = (bases) => bases.flatMap((b) => [b, over(k.pill, b), over(k.accentSoft, b)]).flatMap((b) => [b, over(k.blockedSoft, b)]);
+  switch (surface) {
+    case "tabs": return (glass ? sheets : [s.chrome]).flatMap((b) => [b, over(k.pill, b)]);
+    case "raised": return [s.raised];
+    case "popover": return tinted([s.popover]);
+    case "pane": return [s.surface, over(k.blockedSoft, s.surface)];
+    case "badge": { const b = over(k.glass, s.chrome); return [b, over(k.accentSoft, b)]; }
+    default: return tinted(sheets);
+  }
+}
+
+// The color of a status mark and the ink laid over it. `status` is working, blocked, done or idle (anything else
+// reads t.unknown); `surface` is sidebar, tabs, raised, popover, pane or badge. The theme color is kept where it has
+// 3:1 on every backdrop of the surface; else it is pushed toward black (light theme) or white (dark theme) in 0.05
+// steps, the first step that passes, 12 at most, never the plain end. `ink` is black or white, whichever reads better
+// on `color`. Never throws: a missing color falls back to t.muted.
+export function statusColor(t, status, surface) {
+  const muted = isColor(t.muted) ? t.muted : "#808080";
+  const read = (key) => (isColor(t[key]) ? t[key] : muted);
+  const key = ["working", "blocked", "done", "idle"].includes(status) ? status : "unknown";
+  const s = {
+    background: t.background === CLEAR ? CLEAR : read("background"),
+    canvas: read("canvas"), chrome: read("chrome"), foreground: read("foreground"), muted, accent: read("accent"),
+    blocked: read("blocked"), raised: read("raised"), popover: read("popover"), surface: read("surface"),
+  };
+  const raw = read(key).slice(0, 7);
+  const memo = [surface, raw, ...Object.values(s)].join();
+  if (!STATUS_SURFACES.has(memo)) {
+    const backdrops = backdropsOf(s, surface);
+    const toward = isLight(s) ? "#000000" : "#ffffff";
+    let color = null;
+    for (let i = 0; i <= 12 && color === null; i++) {
+      const c = i === 0 ? raw : mix(raw, toward, i * 0.05);
+      if (backdrops.every((b) => contrast(c, b) >= 3)) color = c;
+    }
+    color ??= mix(raw, toward, 0.6);
+    STATUS_SURFACES.set(memo, { color, ink: contrast("#000000", color) >= contrast("#ffffff", color) ? "#000000" : "#ffffff" });
+  }
+  return { ...STATUS_SURFACES.get(memo) };
+}
+
+// No mod user; kept for the locked tokens test. Status dot recipe: a fill or a ring, and whether it pulses.
 export function statusDot(t, status) {
   if (status === "working") return { fill: t.working, ring: null, pulse: true };
   if (status === "blocked" || status === "done") return { fill: t[status], ring: null, pulse: false };

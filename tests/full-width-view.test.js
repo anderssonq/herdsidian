@@ -411,19 +411,33 @@ test("AC23 collapse in full width with the left sidebar hidden before does not s
 // ---- AC24: the inset, the tab control, the header drag area, the press stops ----
 
 test("AC24 headerInset is 12 off, and clears the window buttons on macOS with no title bar", () => {
-  const lights = [16, 19];
+  const lights = [16, 13];
   assert.equal(headerInset({ on: false, platform: "macos", titlebar: "none", fullscreen: false, lights, zoom: 1 }), 12);
   assert.equal(headerInset({ on: true, platform: "macos", titlebar: "none", fullscreen: false, lights, zoom: 1 }), 80);
   assert.equal(headerInset({ on: true, platform: "macos", titlebar: "none", fullscreen: false, lights, zoom: 1.25 }), 64);
 });
 
 test("AC24 headerInset stays 12 in OS full screen, on another platform, with a system title bar, or with no lights", () => {
-  const base = { on: true, platform: "macos", titlebar: "none", fullscreen: false, lights: [16, 19], zoom: 1.25 };
+  const base = { on: true, platform: "macos", titlebar: "none", fullscreen: false, lights: [16, 13], zoom: 1.25 };
   assert.equal(headerInset(base), 64, "control: the base case insets");
   assert.equal(headerInset({ ...base, fullscreen: true }), 12);
   assert.equal(headerInset({ ...base, platform: "linux" }), 12);
   assert.equal(headerInset({ ...base, titlebar: "system" }), 12);
   assert.equal(headerInset({ ...base, lights: undefined }), 12);
+});
+
+test("L2 the right sidebar header is 40 px high, in the full tree and at normal width", async () => {
+  const m = await mount(full(), { shared: { [FULL]: { ...REC } } });
+  assert.equal(num(lastCall(headerOf(m.tree()), "h")?.[0]), 40, "full tree");
+  const normal = await mount(fullLayout());
+  assert.equal(num(lastCall(headerOf(normal.tree()), "h")?.[0]), 40, "normal width");
+});
+
+test("L3 the right sidebar header keeps its dot texture, and the texture is 40 px high", async () => {
+  const m = await mount(full(), { shared: { [FULL]: { ...REC } } });
+  const dots = walk(headerOf(m.tree())).find((n) => n.kind === "svg" && n.arg === "mods/herdsidian/header-dots.svg");
+  assert.ok(dots, "the header draws mods/herdsidian/header-dots.svg");
+  assert.equal(num(lastCall(dots, "h")?.[0]), 40);
 });
 
 test("AC24 in the full tree the header pads left by the inset, at zoom 1 and at zoom 1.25", async () => {
@@ -637,12 +651,12 @@ const grab = (m, x = 3) => {
 };
 const fullMount = (record = REC, over = {}) => mount(full(over), { shared: { [FULL]: { ...record } } });
 
-test("handle: in the full tree notes-full-edge is at left 0, top 52, width 6, and it is absent at normal width", async () => {
+test("handle: in the full tree notes-full-edge is at left 0, top 40, width 6, and it is absent at normal width", async () => {
   const m = await fullMount();
   const edge = findById(m.tree(), "notes-full-edge");
   assert.ok(edge, "the handle is drawn");
   assert.equal(num(lastCall(edge, "left")?.[0]), 0);
-  assert.equal(num(lastCall(edge, "top")?.[0]), 52);
+  assert.equal(num(lastCall(edge, "top")?.[0]), 40);
   assert.equal(num(lastCall(edge, "w")?.[0]), 6);
   const normal = await mount(fullLayout());
   assert.ok(findById(normal.tree(), "notes-collapse"), "control: the normal render is drawn");

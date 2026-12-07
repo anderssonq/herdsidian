@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.13.0
+
+### New
+- **More room for the pane.** The status bar is gone and the headers are thinner (40 px), so in an 800 px window the pane gets 46 px more height.
+- **Flat tabs.** The tabs sit on the gutter sheet with no track behind them. The active tab is raised.
+- **Search in the sidebar.** A Search row sits under the brand header. On the rail it is one icon button.
+- **One-line footer.** It shows the machine, the Usage pill and two buttons: Add machine and Settings. The pill shows one provider; the others are in the hover card. On the rail the footer is the Settings button alone.
+- **Branch on the selected space.** The branch shows as a chip on the row of the selected space.
+- **Agents count and Needs you.** The Agents header shows "Agents · N". The "Needs you" pill sits there too, and a click focuses the next blocked agent.
+- **Status marks in shapes.** Working is an arc that turns, blocked is a triangle, done is a check, idle is a pause and unknown is a dash. They replace the round dots.
+
+### Changed
+- In Priority, the status sections have no title. A 2 px rail in the status color groups their rows.
+- The setting is now called **Usage in the sidebar footer**. Your choice is kept.
+- The right sidebar header is 40 px.
+- The first time it starts, the toolbar mod migrates your `layouts/herdsidian.json` in place, field by field. It keeps your clicks (theme, glass, gutter color, sidebar widths) and your edits to other fields.
+- The window buttons on macOS move at the next start of Herdr.
+
 ## 1.12.0
 
 ### New

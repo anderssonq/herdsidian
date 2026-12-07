@@ -1,0 +1,186 @@
+{
+  "id": "root",
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "brand",
+          "type": "block",
+          "content": {
+            "mod": "herdsidian-chrome"
+          },
+          "size": {
+            "px": 52
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-lists",
+          "type": "column",
+          "children": [
+            {
+              "id": "spaces",
+              "type": "block",
+              "content": {
+                "mod": "guide-spaces"
+              },
+              "size": {
+                "weight": 1
+              },
+              "min": 90
+            },
+            {
+              "id": "agents",
+              "type": "block",
+              "content": {
+                "mod": "guide-agents"
+              },
+              "size": {
+                "weight": 2
+              },
+              "min": 90
+            }
+          ]
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "herdsidian-chrome",
+            "props": {
+              "footer": true
+            }
+          },
+          "size": {
+            "px": 80
+          }
+        }
+      ],
+      "size": {
+        "px": 248
+      },
+      "min": 44,
+      "max": 480,
+      "resizable": false
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "content": {
+            "mod": "herdsidian-tabs"
+          },
+          "size": {
+            "px": 52
+          },
+          "window_drag": true
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "main",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "header": {
+                    "content": {
+                      "mod": "herdsidian-pane"
+                    },
+                    "reveal": "always",
+                    "height": 30,
+                    "position": "top"
+                  },
+                  "background": "surface",
+                  "border": {
+                    "width": 1,
+                    "color": "border"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "accent"
+                  },
+                  "radius": 8,
+                  "gap": 6,
+                  "lone": true
+                }
+              }
+            }
+          ],
+          "padding": 4,
+          "gap": 6,
+          "background": "chrome"
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "content": {
+            "mod": "herdsidian-status"
+          },
+          "size": {
+            "px": 28
+          }
+        }
+      ],
+      "resizable": false
+    },
+    {
+      "id": "herdsidian",
+      "type": "block",
+      "hidden": true,
+      "size": {
+        "px": 380
+      },
+      "min": 44,
+      "max": 10000,
+      "window_drag": true,
+      "content": {
+        "mod": "herdsidian"
+      }
+    }
+  ],
+  "background": "#00000000",
+  "window_blur": true,
+  "terminal_padding": [
+    10,
+    6
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "toast": "herdsidian-toast",
+  "floating": [
+    {
+      "id": "herdsidian-router",
+      "content": {
+        "mod": "herdsidian-tabs",
+        "props": {
+          "router": true
+        }
+      },
+      "edge": "top",
+      "align": "start"
+    }
+  ],
+  "titlebar": "none",
+  "traffic_lights": [
+    16,
+    19
+  ],
+  "theme": "hs_carbon",
+  "preview": "layouts/herdsidian.svg",
+  "terminal_opacity": 0,
+  "ui_font": ".AppleSystemUIFont",
+  "colors": {
+    "background": "#00000000"
+  }
+}

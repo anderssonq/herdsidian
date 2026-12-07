@@ -3,7 +3,7 @@
 // the first round left (AC1, AC6, AC28, AC31). Through the real Notes and herdsidian-tabs views.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import "./support/mod-stubs.js";
+import { walk } from "./support/mod-stubs.js";
 
 // The mods capture the stubs when the kit loads them: both are set first, and read a variable or a table.
 let zoom = 1;
@@ -241,17 +241,24 @@ test("AC1 the sidebar pill is the raised fill with a 1 px top line in the highli
   assert.equal(styleOf(pill, "border_color"), tokens(t).highlight);
 });
 
-test("AC6 the pane tab bar's pill is the raised fill with a 1 px top line in the highlight color", () => {
+test("AC6 the pane tab bar's pill is the raised fill with a 1 px line edge and a 1 px top highlight child", () => {
   const m = mountTabs();
   for (const id of ["t1", "t2", "t3", "t4"]) {
     handler(findById(m.tree, `tab-${id}`), "on_size_change")({ width: 60, height: 28 }, m.cx);
   }
-  const t = theme();
+  const t = theme(), k = tokens(t);
   const pill = findById(m.view.render(m.cx), "tabs-active-pill");
   assert.ok(pill, "the pill is drawn");
+  const calls = (node, name) => node.calls.filter(([n]) => n === name).map(([, args]) => args);
+  const has = (node, name, arg) => calls(node, name).some(([a]) => a === arg);
+  // gpui keeps one border_color per element: the node's edge is the line, the highlight is a 1 px child.
   assert.equal(styleOf(pill, "bg"), t.raised);
-  assert.equal(styleOf(pill, "border_t"), 1);
-  assert.equal(styleOf(pill, "border_color"), tokens(t).highlight);
+  assert.ok(has(pill, "border", 1), "1 px border");
+  assert.equal(styleOf(pill, "border_color"), k.line);
+  assert.ok(
+    walk(pill).some((n) => n !== pill && ((has(n, "h", 1) && has(n, "bg", k.highlight)) || (has(n, "border_t", 1) && has(n, "border_color", k.highlight)))),
+    "a 1 px child draws the top highlight",
+  );
 });
 
 // ---- AC28: a bottom tab runs its work ----

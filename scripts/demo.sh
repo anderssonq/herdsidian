@@ -12,6 +12,8 @@
 #
 # DEMO_DIR picks where it lives (default: $TMPDIR/hsd). Its last part must start with
 # "hsd". Keep it short: Herdr and herdr-core talk over unix sockets inside it.
+# DEMO_LAYOUT picks the layout file to install as layouts/herdsidian.json (default:
+# layouts/herdsidian.json of this repo). scripts/migrate-check.sh uses it for the 1.12 layout.
 set -euo pipefail
 zmodload zsh/datetime
 
@@ -120,7 +122,13 @@ work=$home/code
 # The layout, themes, mods and keys, installed into the demo's home.
 mkdir -p "$dir"/{app/layouts,app/themes,app/mods,app/data/herdsidian,cfg,rt} "$dir/st/herdsidian" "$work"
 chmod 700 "$dir/rt"
-cp "$repo"/layouts/herdsidian.{json,svg} "$dir/app/layouts/"
+layout_file=${DEMO_LAYOUT:-$repo/layouts/herdsidian.json}
+if [[ ! -f $layout_file ]]; then
+  print -u2 "DEMO_LAYOUT is not a file (got: '$layout_file')."
+  exit 2
+fi
+cp "$layout_file" "$dir/app/layouts/herdsidian.json"
+cp "$repo/layouts/herdsidian.svg" "$dir/app/layouts/"
 cp "$repo"/themes/hs_*.json "$dir/app/themes/"
 for m in "$repo"/mods/*(/); do rm -rf "$dir/app/mods/${m:t}" && cp -R "$m" "$dir/app/mods/${m:t}"; done
 cp "$repo/keys.json" "$dir/app/keys.json"

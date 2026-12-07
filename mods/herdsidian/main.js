@@ -1204,9 +1204,9 @@ export default class Notes extends View {
       .when(on || hint, (el) => el.relative())
       .on_window_mouse_up("left", (e, cx) => this.released(e, cx))
       .on_window_mouse_move((e, cx) => this.windowMoved(e, cx))
-      .child(h_flex().h(52).flex_none().relative().overflow_hidden().pl(headerInset({ on, ...window(), lights: layout()?.traffic_lights, zoom: zoomOf() }))
+      .child(h_flex().h(40).flex_none().relative().overflow_hidden().pl(headerInset({ on, ...window(), lights: layout()?.traffic_lights, zoom: zoomOf() }))
         .pr(8).gap(8).items_center()
-        // The block's left edge is the window width minus Notes' own width, so the grid lines up with the toolbar's.
+        // The block's left edge is the window width minus Notes' own width, so the grid lines up with the brand header's (full width).
         .child(headerDots(k, "herdsidian", blockX()))
         .child(tabControl(t, k, { tab, count: changeCount(shared("herdsidian.changes")), activity: this.worktrees.activity() > 0, tips: tabTips(keys(), shared("layout"), hints),
           onSelect: (id, cx) => { this.host.selectTab(id); cx.notify(); },
@@ -1223,7 +1223,7 @@ export default class Notes extends View {
       .when(hint, (el) => el.child(h_flex().id("notes-snap-hint").absolute().left(0).top(0).bottom(0).gap(8).items_center()
         .child(div().w(2).h_full().bg(t.accent))
         .child(div().px(8).py(4).rounded(RADIUS.card).bg(t.raised).text_size(12).text_color(t.foreground).child("Release for full width"))))
-      .when(on, (el) => el.child(div().id("notes-full-edge").absolute().left(0).top(52).bottom(0).w(6).cursor_col_resize()
+      .when(on, (el) => el.child(div().id("notes-full-edge").absolute().left(0).top(40).bottom(0).w(6).cursor_col_resize()
         .on_mouse_down("left", (e, cx) => this.edgePressed(e, cx))))
       .when(on && Boolean(this.edgeDrag), (el) => el.child(div().id("notes-full-edge-line").absolute().left(this.edgeDrag.x).top(0).bottom(0).w(2)
         .bg(t.accent)));

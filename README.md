@@ -34,10 +34,10 @@ folders, while the agents work. You link the right notes to each space and hand 
 agent with one click.
 
 It works with the agents Herdr runs: **Claude Code, Codex, Grok, Kiro and opencode**. The
-status bar shows their usage, each Claude Code, Codex, Kiro and Grok agent row shows how full
+sidebar footer shows their usage, each Claude Code, Codex, Kiro and Grok agent row shows how full
 its context window is, and an agent that needs you shows a card at the top right.
 
-![Herdsidian: a Claude Code agent at work, the vault, local graph and linked notes in the Notes sidebar, a "Codex needs you" card, context rings on each agent and usage in the status bar](preview.png)
+![Herdsidian: a Claude Code agent at work, the vault, local graph and linked notes in the Notes sidebar, a "Codex needs you" card, context rings on each agent and usage in the sidebar footer](preview.png)
 
 ---
 
@@ -150,18 +150,23 @@ herdsidian: ~/code/acme-api
 - **Welcome and What's new.** The first time Herdsidian starts, a welcome window opens. After an
   update, a What's new window lists the changes since the version you last saw. Both open again from
   `⌘K` → Settings → **Help**. The release history is in `CHANGELOG.md`.
-- **Toolbar sidebar toggle.** One icon button right of Search shows or hides the right
+- **Toolbar sidebar toggle.** One icon button at the right end of the tab row shows or hides the right
   sidebar. It is lit while the sidebar is shown. It is the only sidebar control in the toolbar; its tooltip shows no key.
-- **Usage in the status bar.** The limits of your agent CLIs sit at the right of the status
-  bar: the provider of the focused pane in full, the others compact. Hover opens the usage
-  card. Kiro and Grok show this month's use (Grok needs the status-line script, see below).
-  An off switch in Settings (**Usage in the status bar**) hides it and stops every fetch.
+- **Usage in the sidebar footer.** The limits of your agent CLIs sit in the one-line footer of
+  the left sidebar, as a pill with a ring and a percent: the provider of the focused pane. The
+  other providers are in the usage card that opens on hover. Kiro and Grok show this month's
+  use (Grok needs the status-line script, see below). An off switch in Settings (**Usage in
+  the sidebar footer**) hides it and stops every fetch. The footer also holds the machine,
+  Add machine and Settings. On the rail it is the Settings button alone.
+- **Search and branch in the sidebar.** There is no status bar. A Search row sits under the
+  brand header (`⌘K`). The branch of the selected space is a chip on its row. The Agents header
+  shows "Agents · N" and the "Needs you" pill.
 - **Settings in `⌘K`.** **Theme**: four family rows (Carbon, Midnight, Catppuccin, Nord) that set
   the dark and the light half together; one appearance row opens Herdr Settings → Look,
   because a mod cannot set light or dark. **Key hints**: Always / On hover / Off. **Layout**:
-  right sidebar, its tab, sidebar width, Usage in the status bar, Context in the sidebar.
+  right sidebar, its tab, sidebar width, Usage in the sidebar footer, Context in the sidebar.
 - **Next blocked agent.** `⌘J` focuses the next agent that needs you, after the focused one,
-  and wraps. The status bar pill shows `⌘J` and does the same on click.
+  and wraps. The "Needs you" pill in the Agents header shows `⌘J` and does the same on click.
 - **Right-click menu.** Create, rename and delete notes and folders from the tree. Delete
   moves the item to the Trash. Rename updates the links to it in your other notes.
 - **Agent context.** Notes linked per space, with extras for one agent. Suggestions (the
@@ -180,15 +185,18 @@ herdsidian: ~/code/acme-api
 - **Graphite glass look.** Tinted glass over the blurred desktop, terminals as solid
   cards (turn the glass off in ⌘K → Settings → Window glass). Eight themes, every color derived from the theme:
   `hs_carbon` (default), `hs_midnight` (Tokyo Night), `hs_catppuccin` (Mocha),
-  `hs_nord`, and a light version of each. The 52 px header bands carry a fine dot texture,
+  `hs_nord`, and a light version of each. The 40 px header bands carry a fine dot texture,
   and the sidebar header shows the Herdsidian icon.
 - **Quiet Spaces.** Each space is an avatar, its name and a few signals: ahead/behind pills,
-  a dot when blocked, and the `⌃N` key on the first nine rows. The branch is in the row's
+  a triangle when blocked, and the `⌃N` key on the first nine rows. The branch is in the row's
   tooltip. Hover a space or an agent for an Archive button: it moves to a folded
   "Archived" section at the bottom of the list, never closed, and Restore brings it back.
-- **One "Needs you" signal.** A blocked agent shows the same pill with a "!" mark in the
-  agents list, the pane header, the status bar and the palette. The status bar pill
-  (with the count when more than one) jumps to the blocked agent.
+- **One "Needs you" signal.** A blocked agent shows the same pill with a triangle mark in the
+  pane header and the palette; in the agents list the row shows the triangle. The pill in the
+  Agents header (with the count when more than one) jumps to the blocked agent.
+- **Status marks and rails.** Each status has its own shape (an arc that turns for working, a
+  triangle for blocked, a check for done, a pause for idle, a dash for unknown). In Priority, a
+  2 px rail in the status color groups the rows of a status, with no title.
 - **Working bar.** While an agent works, a thin moving bar runs along the top of its pane.
 - **Agent cards.** Herdr's notices show as agent cards at the top right, beside the right
   sidebar. A "Needs you" card stays until you act: the X at its far left closes it and
@@ -223,16 +231,22 @@ Then press `⇧⌘O` and **Choose a vault**.
 <details>
 <summary>By hand</summary>
 
-1. Copy `layouts/herdsidian.json` and `layouts/herdsidian.svg` (its picture in
+1. **New install:** copy `layouts/herdsidian.json` and `layouts/herdsidian.svg` (its picture in
    Settings → Look), the eight files in `themes/` and the eight folders in
-   `mods/` into `~/.config/herdr-app/` (same paths). If you installed an earlier
+   `mods/` into `~/.config/herdr-app/` (same paths). **Update:** copy the eight folders in
+   `mods/` only. The toolbar mod then migrates your `layouts/herdsidian.json` once, in place,
+   when Herdr reloads the updated mods. Do not copy the layout over yours: you would lose glass Off and your
+   edits. Herdr reads the window buttons only at start, so only they move at the next start.
+   A layout with another shape is left alone and then shows no footer and no Search row: copy the new
+   `layouts/herdsidian.json` to get them (you lose glass Off and your own edits in that file). If you installed an earlier
    version, remove the old `themes/herdsidian_*.json` files. Copy `mods/herdsidian` before
    `mods/herdsidian-tabs`: the new toolbar opens a window that only the new herdsidian mod can draw.
 2. Merge the `layout:herdsidian` and `mod:herdsidian` sections of `keys.json` into
    `~/.config/herdr-app/keys.json`. If you edited that file before the Git tab, add this line
    to `layout:herdsidian`: `"cmd-shift-h": "herdsidian-tabs.git"`. For full width add
-   `"cmd-shift-m": "herdsidian.full"`. **Copy `layouts/herdsidian.json` again** if you installed
-   before 1.5.0: full width needs its new `max` and the router block.
+   `"cmd-shift-m": "herdsidian.full"`. If you installed
+   before 1.5.0, full width needs the `max` and the router block of the current
+   `layouts/herdsidian.json`: take them from it by hand, or do a new install.
 3. Check the mods:
    ```sh
    cd ~/.config/herdr-app/mods
@@ -274,7 +288,7 @@ Then bind a key in `keys.json`, for example
 | `⇧⌘E` / `⇧⌘G` / `⇧⌘H` | Show the right sidebar on Files / Changes / Git; pressed on that tab, hide it |
 | `⌘J` | Focus the next agent that needs you (wraps) |
 | `⌘L` | Link the open note to the focused agent's space (no note open: open the picker) |
-| `⌘K` | Open the Herdsidian palette (the toolbar's Search box does the same) |
+| `⌘K` | Open the Herdsidian palette (the Search row in the left sidebar does the same) |
 | `↵` | In the palette: open the note, focus the agent or run the command |
 | `⌘↵` | On a note's context strip: Send to agent. In the palette: paste the selected note's path into the agent that was focused when you pressed `⌘K` (no Enter) |
 | `⇥` | In the palette: preview the selected note |
@@ -297,7 +311,7 @@ don't change.
 
 ## The ⌘K palette
 
-`⌘K` (or the toolbar's Search box) opens a popup at the top of the window, 680 px wide,
+`⌘K` (or the Search row in the left sidebar) opens a popup at the top of the window, 680 px wide,
 in the theme's opaque `popover` color. `⌘K` again closes it.
 
 - **Tabs.** All, Notes, Agents, Commands. With text typed, All shows the best match as the
@@ -309,7 +323,7 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   Always / On hover / Off. "On hover" shows the keys on the row under the pointer, because a
   mod cannot see modifier keys while a terminal has the keyboard. Layout: **Right sidebar**
   Shown / Hidden, **Right sidebar tab**, **Sidebar width** Expanded / Rail (while shown),
-  **Usage in the status bar** On / Off and **Context in the sidebar** On / Off. The Right
+  **Usage in the sidebar footer** On / Off and **Context in the sidebar** On / Off. The Right
   sidebar row shows no key. The values live in one store, `herdsidian.settings`, that every
   mod reads.
 - **Search.** A note matches when its name contains the text; an exact name, then a
@@ -352,7 +366,7 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   agents see the same files.
 - **Not online.** Notes, links, the graph and Send stay on your machine. The only network
   call is the Claude Code usage card: one `GET` to Anthropic, on hover, at most every
-  5 minutes. **Usage in the status bar** Off stops it.
+  5 minutes. **Usage in the sidebar footer** Off stops it.
 
 ---
 
@@ -372,6 +386,12 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   commit, moves to the macOS Trash with `/usr/bin/trash`; on a remote machine there is no
   Trash, so that Discard is off. A folder is never discarded. One git write runs at a time
   in the Changes and Git tabs.
+- **The toolbar mod (`herdsidian-tabs`) rewrites your layout file once on update.** On start it
+  checks `~/.config/herdr-app/layouts/herdsidian.json` (or the active clone of it). If the file
+  still has the 1.12 shape, it changes only the status bar block (removed), the header heights,
+  the footer block, the `work-body` padding and the macOS window buttons, field by field, in place.
+  It keeps your theme, glass and gutter color. It never uses `layout.set` and never touches
+  `layouts/.state/`. A file with another shape is left alone.
 - Context links live in `${XDG_STATE_HOME:-~/.local/state}/herdsidian/context.json`:
   machine-local, never in the vault. A file written by a newer Herdsidian is shown and
   never overwritten.
@@ -406,8 +426,8 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   Timed cards show a timer line, paused while the pointer is over the card and while Herdr is
   not the active window. Up to three cards show, then "+N more"; a new notice from the same
   agent or machine replaces its card in place.
-- **Usage** (`herdsidian-status`, right of the status bar). Hovering it shows the limits of your agent CLIs.
-  With **Usage in the status bar** off in Settings, nothing is shown and nothing runs.
+- **Usage** (`herdsidian-status`, the pill in the sidebar footer). Hovering it shows the limits of your agent CLIs.
+  With **Usage in the sidebar footer** off in Settings, nothing is shown and nothing runs.
   This mod runs programs, reads credentials and reaches the network, only on the first
   hover and then at most every 5 minutes per agent. It runs `/bin/sh` with `/usr/bin/security`,
   `/usr/bin/plutil`, `/usr/bin/curl`, `cat`, `find`, `stat`, `sort`, `head`, `grep`, `awk` and `tail`, and `opencode stats --days 7`.
@@ -546,7 +566,7 @@ checks that the core it talks to is its own before it starts any agent, so your 
 settings and vault stay out of it. The README images come from it.
 
 Three files in `lib/` are canonical: `tokens.js` (theme colors with alpha), `ui.js` (top
-sheen, header dots, program icons, status dot, "Needs you" pill, working bar) and `layout.js` (the `find` tree helper and the sidebar
+sheen, header dots, program icons, status mark, "Needs you" pill, working bar) and `layout.js` (the `find` tree helper and the sidebar
 rail helpers `narrow` and `toggleSidebar`; it imports Herdr). A mod folder installs on
 its own, so each mod that uses one carries a byte-identical copy. After editing one, copy
 it into every mod that has it; `npm run lint` fails if a copy differs.
@@ -554,16 +574,19 @@ it into every mod that has it; `npm run lint` fails if a copy differs.
 ```sh
 cp lib/tokens.js mods/<mod>/tokens.js    # all mods that use it, including herdsidian-toast
 cp lib/ui.js mods/<mod>/ui.js          # herdsidian, herdsidian-chrome, herdsidian-tabs, herdsidian-pane, herdsidian-status, herdsidian-toast, guide-agents, guide-spaces
-cp lib/layout.js mods/<mod>/layout.js  # herdsidian, herdsidian-chrome, herdsidian-tabs, guide-agents, guide-spaces, herdsidian-toast
-cp lib/keys.js mods/<mod>/keys.js      # herdsidian, herdsidian-tabs, guide-agents, guide-spaces
-cp lib/settings.js mods/<mod>/settings.js  # herdsidian, herdsidian-tabs, guide-agents, guide-spaces
+cp lib/layout.js mods/<mod>/layout.js  # herdsidian, herdsidian-chrome, herdsidian-tabs, herdsidian-status, herdsidian-toast, guide-agents, guide-spaces
+cp lib/keys.js mods/<mod>/keys.js      # herdsidian, herdsidian-chrome, herdsidian-tabs, herdsidian-status, guide-agents, guide-spaces
+cp lib/settings.js mods/<mod>/settings.js  # herdsidian, herdsidian-chrome, herdsidian-tabs, herdsidian-status, guide-agents, guide-spaces
+cp lib/layout-migrate.js mods/herdsidian-tabs/layout-migrate.js
+cp lib/status/* mods/<mod>/status/     # the 7 mods that draw a status mark: herdsidian, herdsidian-tabs, herdsidian-pane, herdsidian-status, herdsidian-toast, guide-agents, guide-spaces
+cp -R mods/guide-agents/ring mods/herdsidian-status/   # the two ring/ folders hold the same files
 cp lib/agent-files.js mods/<mod>/agent-files.js  # herdsidian-status, guide-agents
 cp lib/archive.js mods/<mod>/archive.js  # guide-agents, guide-spaces, herdsidian
 cp lib/glass.js mods/<mod>/glass.js      # herdsidian, herdsidian-tabs
 ```
 
 Check mod changes in Herdr with `herdr-app check`. The "Needs you" pill is one shared
-helper (`needsPill` in `lib/ui.js`): a "!" mark and `blocked` text on `blockedSoft`, no border.
+helper (`needsPill` in `lib/ui.js`): a triangle `statusMark` and `blocked` text on `blockedSoft`, no border.
 
 </details>
 

@@ -33,7 +33,7 @@ export const twoDecimals = (n) => n.toFixed(2);
 const formatCredits = (n) => `${twoDecimals(n)} cr`;
 export const formatUsd = (n) => `$${twoDecimals(n)}`;
 
-// The status bar text of a month value: Kiro's credits, else Grok's cost, else its token total.
+// The Usage pill / card text of a month value: Kiro's credits, else Grok's cost, else its token total.
 export function monthText(d) {
   if (d.credits !== null) return formatCredits(d.credits);
   if (d.costUsd !== null) return formatUsd(d.costUsd);

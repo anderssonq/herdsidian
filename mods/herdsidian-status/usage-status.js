@@ -1,4 +1,4 @@
-// Usage in the status bar: which provider is primary and what each one shows. Pure: no herdr /
+// Usage in the sidebar footer: which provider is primary and what each one shows. Pure: no herdr /
 // gpui-kit imports, so Node tests import it.
 import { PROVIDER_KEYS, windowView } from "./usage.js";
 import { monthLabel, monthText } from "./usage-month.js";
@@ -27,7 +27,7 @@ export function orderedProviders(providers, programKey) {
   return [...sorted.filter((p) => p.key === first), ...sorted.filter((p) => p.key !== first)];
 }
 
-// What the status bar shows for one provider's cache entry: the main number, its percent (null for
+// What the Usage pill / card shows for one provider's cache entry: the main number, its percent (null for
 // a cost), the window label and whether it is high. The main window is the 5 h one, else the first.
 export function reading(key, entry, now) {
   if (entry?.state !== "ok") return { text: NO_READING, percent: null, label: "", high: false };

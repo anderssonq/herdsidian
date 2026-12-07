@@ -1,6 +1,6 @@
 // Checks the package before a release: JavaScript syntax, valid JSON, theme files
 // in Herdr's format, keys pointing at mods that exist, and no personal paths.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, relative } from "node:path";
 
@@ -9,6 +9,8 @@ const errors = [];
 const files = (dir) => readdirSync(dir).flatMap((n) => {
   const p = join(dir, n);
   if ([".git", "node_modules", ".kit-backup", ".spec", "_to_delete"].includes(n)) return [];
+  // Local agent settings, never published: only a real top-level folder is skipped (not a file, not a link).
+  if (p === join(root, ".claude") && lstatSync(p).isDirectory()) return [];
   return statSync(p).isDirectory() ? files(p) : [p];
 });
 const all = files(root).filter((p) => !p.endsWith("jsconfig.json"));
@@ -62,7 +64,7 @@ for (const m of mods) if (!ours.includes(m) && !shipped.includes(m)) errors.push
 // Shared copies (ADR-0001): every mods/*/<name>.js equals lib/<name>.js, and a mod that
 // imports ./<name>.js has the file. .kit-backup/ and .spec/ are skipped.
 const modFiles = all.filter((p) => relative(root, p).startsWith("mods/"));
-for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "blocked", "agent-files", "archive", "agent-session", "glass", "release"]) {
+for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "blocked", "agent-files", "archive", "agent-session", "glass", "release", "layout-migrate"]) {
   const canonicalPath = join(root, `lib/${name}.js`);
   let canonical = null;
   try { canonical = readFileSync(canonicalPath, "utf8"); }
@@ -75,6 +77,35 @@ for (const name of ["tokens", "ui", "layout", "keys", "settings", "sidebar", "bl
     if (imports.test(readFileSync(p, "utf8")) && !modFiles.includes(join(p, "..", `${name}.js`))) {
       fail(p, `imports ./${name}.js but the mod has no ${name}.js`);
     }
+  }
+}
+
+// Status shapes: every mods/*/status/<name>.svg equals lib/status/<name>, and a mod whose own code calls
+// statusMark( or needsPill( (not its ui.js copy) has all of lib/status/.
+const statusDir = join(root, "lib/status");
+const shapes = readdirSync(statusDir).filter((n) => n.endsWith(".svg"));
+const textOf = (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } };
+for (const p of modFiles.filter((p) => /\/status\/[^/]+\.svg$/.test(p))) {
+  const name = p.split("/").pop();
+  if (!shapes.includes(name)) fail(p, "is not a shape of lib/status/");
+  else if (readFileSync(p, "utf8") !== readFileSync(join(statusDir, name), "utf8")) fail(p, `differs from lib/status/${name} (copy it with cp)`);
+}
+for (const mod of ours) {
+  const drawing = modFiles.some((p) => relative(root, p).startsWith(`mods/${mod}/`) && p.endsWith(".js") && !p.endsWith("/ui.js") && /\b(?:statusMark|needsPill)\(/.test(readFileSync(p, "utf8")));
+  if (!drawing) continue;
+  for (const name of shapes) if (!modFiles.includes(join(root, `mods/${mod}/status/${name}`))) fail(join(root, `mods/${mod}`), `calls statusMark( or needsPill( but has no status/${name} (copy lib/status/ with cp)`);
+}
+
+// The right sidebar header and the chrome mod draw the same dot texture; the two ring/ folders hold the same files.
+{
+  const [a, b] = ["herdsidian-chrome", "herdsidian"].map((m) => join(root, `mods/${m}/header-dots.svg`));
+  if (textOf(a) !== textOf(b)) fail(b, "differs from mods/herdsidian-chrome/header-dots.svg (copy it with cp)");
+  const [dirA, dirB] = ["guide-agents", "herdsidian-status"].map((m) => join(root, `mods/${m}/ring`));
+  const list = (dir) => { try { return readdirSync(dir); } catch { return []; } };
+  for (const name of new Set([...list(dirA), ...list(dirB)])) {
+    if (!list(dirB).includes(name)) fail(join(dirB, name), "missing (the ring/ folders must list the same files, copy with cp -R)");
+    else if (!list(dirA).includes(name)) fail(join(dirB, name), "not in mods/guide-agents/ring/ (the ring/ folders must list the same files)");
+    else if (textOf(join(dirA, name)) !== textOf(join(dirB, name))) fail(join(dirB, name), `differs from mods/guide-agents/ring/${name} (copy it with cp)`);
   }
 }
 
@@ -142,10 +173,11 @@ for (const p of modFiles.filter((p) => p.endsWith(".js") && !shared(p))) {
 // 2. Notes never submits to an agent: it pastes only (AC27), so no send/keys/Enter/task calls.
 // 3. The pure files stay testable under node: no herdr, gpui-kit or gpui-base import.
 // 4. Deletes go to the Trash through the host (AC49): no rm, rmdir or unlink in mods/herdsidian.
+// 5. No call to a global Herdr's QuickJS lacks (a live migration threw on structuredClone). Comments are skipped.
 // The no-submit rule (2) also covers palette-main.js, palette.js, palette-view.js and send.js.
 const pure = new Set(["notes", "context", "graph", "palette", "send", "actions", "refs", "files-tree", "note-order", "changes", "fold", "theme-pick", "sidebar", "diff-pane", "git-log", "git-lanes", "git-model", "git-actions", "git-run", "glass", "release", "changelog", "welcome", "note-images", "image-resolve", "image-size", "changes-actions", "changes-gate", "git-lock", "changes-ide", "worktrees", "diff-select"].map((n) => `mods/herdsidian/${n}.js`));
 // Pure files of other mods (checked: none imports herdr, gpui-kit or gpui-base).
-for (const p of ["mods/herdsidian-status/usage-status.js", "mods/herdsidian-status/blocked.js", "mods/guide-agents/blocked.js", "mods/herdsidian-status/agent-files.js", "mods/guide-agents/agent-files.js", "mods/herdsidian-status/usage-month.js", "mods/guide-agents/agent-context.js", "mods/guide-spaces/archive.js", "mods/guide-agents/archive.js", "mods/herdsidian/archive.js", "mods/herdsidian/diff.js", "mods/guide-agents/agent-session.js", "mods/herdsidian-tabs/release.js"]) pure.add(p);
+for (const p of ["mods/herdsidian-status/usage-status.js", "mods/guide-agents/blocked.js", "mods/herdsidian-status/agent-files.js", "mods/guide-agents/agent-files.js", "mods/herdsidian-status/usage-month.js", "mods/guide-agents/agent-context.js", "mods/guide-spaces/archive.js", "mods/guide-agents/archive.js", "mods/herdsidian/archive.js", "mods/herdsidian/diff.js", "mods/guide-agents/agent-session.js", "mods/herdsidian-tabs/release.js", "mods/herdsidian-tabs/layout-migrate.js", "mods/guide-agents/rails.js"]) pure.add(p);
 const hostImport = /\bfrom\s*["'](herdr|gpui-kit|gpui-base)["']|\bimport\s*["'](herdr|gpui-kit|gpui-base)["']/;
 const paintPath = /(?<!globalThis\.)\bwindow\.paint_path/;
 const submitCall = /terminal\.(send|keys)\b|hc\(\s*\[\s*["'](send|keys)["']|["']enter["']|\btask\s*:/;
@@ -154,6 +186,7 @@ const destructive = /\b(?:exec\(|run\((?:\s*\w+\s*,)?)\s*["'`](?:[\w./-]*\/)?(rm
 const cacheDelete = /exec\("\/bin\/rm", \["-f", "--", [A-Za-z_$][\w$]*\]\)/;
 const fsPromises = /\b(?:from|import|require\()\s*\(?\s*["'`](?:node:)?fs\/promises["'`]/;
 const findDelete = /["'`](?:[^"'`\n]*\s)?-delete\b/; // the find flag, not a name like "confirm-delete"
+const quickjsMissing = /(?<![\w$])(structuredClone)\s*\(/g;
 for (const p of modFiles.filter((p) => p.endsWith(".js"))) {
   const inNotes = /^mods\/herdsidian\/[^/]+\.js$/.test(relative(root, p));
   const ioFile = relative(root, p) === "mods/herdsidian/image-io.js";
@@ -172,6 +205,8 @@ for (const p of modFiles.filter((p) => p.endsWith(".js"))) {
     }
     if (fsPromises.test(line)) fail(p, `line ${i + 1}: no fs/promises: it follows links on unlink (use the host exec)`);
     if (inNotes && /\btext_color\(\s*t\.dim\b/.test(line)) fail(p, `line ${i + 1}: dim is never a text color: use muted or foreground (ADR-0001)`);
+    const code = line.replace(/^\s*(\/\/|\*|\/\*).*$/, "").replace(/\s\/\/.*$/, "");
+    for (const m of code.matchAll(quickjsMissing)) fail(p, `line ${i + 1}: ${m[1]} is not in Herdr's QuickJS (use a JSON copy)`);
   });
 }
 
@@ -187,7 +222,7 @@ for (const p of modFiles.filter((p) => p.endsWith(".js"))) {
 if (warnings.length) console.log(warnings.join("\n"));
 
 // Nothing personal in what gets shared.
-for (const p of all.filter((p) => /\.(js|json|md)$/.test(p))) {
+for (const p of all.filter((p) => /\.(js|json|md)$/.test(p) || p === join(root, ".claude"))) {
   if (/\/Users\/|\/home\/[a-z]/.test(readFileSync(p, "utf8"))) fail(p, "contains an absolute home path");
 }
 

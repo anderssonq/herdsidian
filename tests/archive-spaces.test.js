@@ -243,13 +243,16 @@ test("AC-20: archiving a main checkout leaves its worktree a top-level row; arch
   assert.deepEqual(texts(byId(tree, "spaces-archived")).filter((s) => /^\d+$/.test(s)), ["1"]);
 });
 
-test("AC-21: the Archived header shows a blocked dot only when an archived space is blocked", () => {
+test("AC-21: the Archived header shows a blocked mark only when an archived space is blocked", () => {
+  // S2: the status mark (an 11 px triangle) in place of the 6 px round dot.
+  const mark = (header) => walk(header).some((n) => call(n, "size")?.[0] === 11 && walk(n).some((m) => m.kind === "svg" && m.arg === "mods/guide-spaces/status/blocked.svg"));
   const dot = (header) => walk(header).some((n) => call(n, "size")?.[0] === 6 && call(n, "bg"));
   SPACES = [space("a"), space("b", { status: "blocked" })];
   store(["b"]);
-  assert.equal(dot(byId(mount().tree(), "spaces-archived")), true);
-  SPACES = [space("a", { status: "blocked" }), space("b")];
+  assert.equal(mark(byId(mount().tree(), "spaces-archived")), true);
   assert.equal(dot(byId(mount().tree(), "spaces-archived")), false);
+  SPACES = [space("a", { status: "blocked" }), space("b")];
+  assert.equal(mark(byId(mount().tree(), "spaces-archived")), false);
 });
 
 test("AC-22: folding the Spaces section also hides the Archived section", () => {

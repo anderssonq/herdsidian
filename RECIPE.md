@@ -13,13 +13,14 @@ renders and edits the Markdown notes of an Obsidian vault.
 
 Left to right:
 
-Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
-`terminal_padding` [10, 6].
+Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 13],
+`terminal_padding` [10, 6]. The layout has no `status` block.
 
-1. **Sidebar**, 248 px (min 44, max 480, not resizable): a 52 px `brand`
-   block (`herdsidian-chrome`, `window_drag`), `guide-spaces` and
-   `guide-agents` stacked with weights 1 and 2 (min 90 each), and an 80 px
-   `sidebar-footer` block (`herdsidian-chrome` with `props: { footer: true }`).
+1. **Sidebar**, 248 px (min 44, max 480, not resizable): a 40 px `brand`
+   block (`herdsidian-chrome`, `window_drag`), a 38 px `sidebar-search` row
+   (the Search row, below), `guide-spaces` and
+   `guide-agents` stacked with weights 1 and 2 (min 90 each), and a 44 px
+   `sidebar-footer` block (`herdsidian-status` with `props: { footer: true }`).
    `herdsidian-chrome` is a clone of Herdr's `workspace-chrome`. The header
    shows the app icon (18 px, `image()`, gap 7, then the name "Herdsidian" in
    13 px medium `muted`), and the hide-sidebar button (28 px), right-aligned
@@ -28,28 +29,42 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
    split off by a thin dark crack (`#16181b`), inside the outline. It is always
    grey (full color, never tinted) and the collapsed rail does not show it. On
    macOS the header leaves 84 px on the left for the traffic
-   lights. The footer has two 32 px rows, Settings and Add machine.
-   - Header dots: all three 52 px header blocks (sidebar brand, toolbar, Notes
-     header) carry a field of tiny dots, strongest at the top and fading out at
-     the bottom edge. `header-dots.svg` (2400×52, dots of radius 0.7 every 6 px,
-     the fade is an SVG mask) ships in `herdsidian-chrome`, `herdsidian-tabs`
-     and `herdsidian`. It is drawn by `headerDots(k, mod, blockX)` in `lib/ui.js`:
-     `svg(...)` 2400×52, absolute, top 0, `left(-dotOffset(blockX))`, tinted
-     `k.dot`, inside the 52 px block, which clips (`overflow_hidden`). It sits over
+   lights.
+   - Search row (`sidebar-search`, 38 px): a 30 px high button, radius 8, `pill` fill, the
+     search icon, "Search" and the bound key (`keyHint`, `⌘K` by default) when Key hints is
+     Always. A click opens the palette (item 4). On the rail it is one search icon button
+     with the tooltip "Search".
+   - Footer (one 44 px row, `herdsidian-status` with `footer: true`): the machine icon and
+     name (truncates), the Usage pill, then two 28 px icon buttons, Add machine and
+     Settings (the `accent` dot shows when an update is ready). The pill shows a ring and the
+     main percent of the focused pane's provider (no percent: the provider icon, then the text;
+     from 90 % `blocked`). Hover opens the 280 px usage card above it (`anchor("bottom_left")`).
+     With Usage off there is no pill. On the rail the footer is the Settings button alone.
+   - Header dots: the 40 px header blocks (sidebar brand, Notes
+     header and the right sidebar header; the tab row has none) carry a field of tiny dots, strongest at the top and fading out at
+     the bottom edge. `header-dots.svg` (2400×40, dots of radius 0.7 every 6 px,
+     the fade is an SVG mask) ships in `herdsidian-chrome` and `herdsidian`.
+     It is drawn by `headerDots(k, mod, blockX)` in `lib/ui.js`:
+     `svg(...)` 2400×40, absolute, top 0, `left(-dotOffset(blockX))`, tinted
+     `k.dot`, inside the 40 px block, which clips (`overflow_hidden`). It sits over
      the glass and the top sheen, under the controls. `dotOffset(blockX)` is
-     `blockX mod 6`: 0 for the brand, the visible sidebar width plus the root
-     divider's width (`divider.width`, 1) for the toolbar (0 when the sidebar is hidden). Notes uses the window width
+     `blockX mod 6`: 0 for the brand (the tab row has no dots, so Notes is the only seam). Notes uses the window width
      (`globalThis.window.viewport_size().width`, in screen px, so divided by Herdr's
      `settings().zoom`, 1 when unknown) minus Notes' own layout width, or 0
      when either is unknown. Notes does not re-render by itself on a window resize, so
      its grid can sit up to 5 px off at this seam until the next render (measured;
      accepted, a seam at Notes is tolerated). At a fractional zoom Herdr rasterizes the
-     SVG with a rounded pitch (6.5 px at zoom 1.1, not 6.6), so both seams jump 2 to 4 px
+     SVG with a rounded pitch (6.5 px at zoom 1.1, not 6.6), so the seam jumps 2 to 4 px
      there; a mod cannot correct it. Notes draws it only when expanded, not on the rail.
    - Spaces header: 24 px high, `Spaces` (11 px semibold `muted`), then the
      number of spaces (11 px `muted`) and a 22 px `+` button. The hint
      `⌃ 1–9 · ⌥⌘[ ⌥⌘]` is the tooltip of the `Spaces` title (with key hints on).
-   - Agents header: `Agents` + `⌥⌘ 1–9 · ⌘[ ⌘]`. Each of the first 9 agent
+   - Agents header: "Agents · N" (N = the agents the list shows, archived and sub-agents not
+     counted) + `⌥⌘ 1–9 · ⌘[ ⌘]`, and the "Needs you" pill (see "Needs you" below) when an
+     agent is blocked, also while the section is folded. In Priority the Needs you, Done, Working
+     and Idle sections have no title and no fold: their rows share a 2 px rail in the status color
+     (pushed to 3:1 on the surface), 8 px between sections. Pinned, Grouped by space and Archived
+     keep their titles. Each of the first 9 agent
      rows shows `⌥⌘N` in 11 px `muted` text, under the status pill or the
      duration.
    - Spaces row (quiet rows): 32 px (28 px for a worktree), radius 8: avatar,
@@ -57,7 +72,9 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      background the mark color at 20 % (`alpha(mark, 0.2)`), the letter 11 px
      bold in `markLetter(mark, t)`. Signals: ahead/behind pills (h 18, radius 5,
      padding 0 6, 11 px): `↑N` in `ansi2` on `ansi2` at 16 %, `↓N` in `ansi1` on `ansi1`
-     at 16 %; a 6 px `blocked` dot when the space is blocked; and on each of the
+     at 16 %; the blocked mark (`statusMark`, a triangle) when the space is blocked; on the
+     selected row, a branch chip (branch icon and name, 11 px `muted` on `pill`, max 90 px,
+     truncates; the space name keeps at least 60 px; no chip when not a repo; not on the rail); and on each of the
      first 9 rows, always, the `⌃N` key cap (h 18, radius 4, 1 px `line` border, 10.5 px
      `muted`; hidden when `keyHints` is off). The row tooltip is
      `<repo> · <branch> · ↑2 ↓1 · ⌃N` (the branch always, the repo only when
@@ -69,37 +86,40 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
    - Agent icon tile: 20 px, radius 6, `foreground` at 6 % (10 % on the
      focused row), with the 13 px program icon centered (tinted SVGs in
      `foreground`, pictures as is). No icon: the first letter of the program
-     name (11 px semibold `muted`). The status is an 8 px `statusDot` badge at
-     the tile's bottom-right corner (a 12 px badge at right/bottom -4, so the dot's edge sits at -2) inside a 2 px ring of
-     `chrome`; working pulses, idle is a ring. Blocked is not a dot: it is the
-     12 px "!" mark (`alertMark`) in a 16 px ring at right/bottom -6. Sub-agent rows and the wide
+     name (11 px semibold `muted`). The status is a `statusMark` badge at
+     the tile's bottom-right corner (an 11 px mark inside a 15 px ring of
+     `chrome` at right/bottom -5, the same for every status; working turns, blocked is the
+     triangle). Sub-agent rows and the wide
      rail (60 px or more) use a 16 px tile with an 11 px icon and no badge
      (their status shows at the right).
    - No border between the lists or above the footer.
 2. **Work column**:
-   - `herdsidian-tabs` toolbar (52 px, `window_drag`, `mainGlass`): a
-     rounded track holding the tabs as a segmented control (28 px tabs, radius
-     7, the active one `raised` with a 1 px top highlight), a new-tab button, a spacer, then
-     at the right a 220 px Search box (`⌘K`), one 30 px icon
+   - `herdsidian-tabs` toolbar (the `tabs` block, 38 px, `window_drag`): flat tabs on the
+     gutter sheet, with no track behind them. Its background is `gutterColor(t)` (glass on) or
+     `t.chrome` (glass off), the same value as the gutter, with no sheen and no dot texture.
+     A tab is 28 px high, radius 8, 4 px apart: status mark, program icon, name, key, and the
+     close button on the active tab. The active tab is `raised` with a 1 px top highlight and a
+     1 px `line` edge; the others are `muted` with no fill, hover is `pill`. Then a new-tab button, a spacer, then
+     at the right one 30 px icon
      button (radius `RADIUS.control`, id `sidebar-toggle`, the `panel-right` icon) that
      shows or hides the right sidebar (`layout.toggle` on `herdsidian`), and the window
      buttons. It is lit (`foreground` at 10 %, `foreground` icon) while the sidebar is
      shown, else `muted`. There are no Files or Changes icons and no Changes dot: those
      are tabs of the sidebar. The tooltip is "Right sidebar", with no key (the tab keys are in the
      sidebar's tab tooltips). There is no
-     Usage control in the toolbar (it moved to the status bar). The Search box opens
-     the palette (item 4). A 14 px
+     Usage control and no Search box in the toolbar (Usage is in the sidebar footer, Search in
+     the sidebar). A 14 px
      program icon leads each tab name (`foreground` on the selected tab,
-     `muted` otherwise for tinted SVGs; pictures as is). The top sheen fills the whole
-     toolbar (180°, `foreground` 5 % at the top to transparent at the bottom
-     edge). The tab track shrinks and scrolls when there are many tabs.
+     `muted` otherwise for tinted SVGs; pictures as is). The tabs shrink and scroll when there are many.
+   - The `work-body` block has padding `[2, 4]` (vertical 2, horizontal 4; Herdr takes only `n`
+     or `[vertical, horizontal]`). In an 800 px window the pane frame is 758 px high.
    - The active tab's panes as solid cards (radius 8, gap 6, padding 4,
      `lone: true`, background `background`, 1 px hairline border, 1 px
      `accent` border on focus). No shadow.
    - Pane header `herdsidian-pane`: 30 px, 10 px side padding, always shown. It has the agent
      name or terminal title (`foreground`, medium) after a 14 px program icon
      (`muted`), the folder (`muted`), a
-     6 px status dot for done only (working shows the bar), the "Needs you" pill for blocked
+     done mark only (a check; working shows the bar), the "Needs you" pill for blocked
      (see "Needs you" below),
      and split, zoom and close buttons on hover.
    - Working bar (`workingBar` in `lib/ui.js`): while a pane's status is
@@ -116,33 +136,40 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      `left` from minus its width to the track length, period 3200 ms, `ease-in-out`
      (it goes there and back). The width comes from `on_size_change`. No yellow: it
      uses the theme's `accent` and ANSI magenta. Done, blocked, idle and plain
-     shells show no bar. A working pane has no status dot: the bar says it.
-   - "Needs you": one signal in every place, the words "Needs you", a "!" mark
-     (`alertMark(t, size, surface)`: a filled `blocked` circle with "!" 8-9 px,
-     weight 800, in the color of the surface under it) and the `blockedSoft` tint.
-     `needsPill(t, k, surface, label = "Needs you")` is the pill: h 18, radius 5,
+     shells show no bar. A working pane has no status mark: the bar says it.
+   - Status marks: one shape per status, drawn by `statusMark(t, status, size, surface, mod)` in
+     `lib/ui.js` everywhere an agent or tab status shows: working is an open arc (it turns with
+     `spin(900)`, except in the tabs), blocked is a filled triangle with a "!" in a second layer,
+     done is a check, idle is a pause and unknown is a short dash. No status is a round dot.
+     The color is pushed per surface to 3:1 (the "!" layer is black or white, 4.5:1 on the
+     triangle). Dots that are not a status (unsaved, "N changed", update, machine connection)
+     stay.
+   - "Needs you": one signal in every place, the words "Needs you", the triangle mark
+     (`statusMark(t, "blocked", ...)`) and the `blockedSoft` tint.
+     `needsPill(t, k, surface, mod, label = "Needs you")` is the pill: h 18, radius 5,
      padding 0 7, gap 5, `blockedSoft` background, no border, 11 px weight 500
-     `blocked` text, an 11 px "!" first. Used by the pane header, the agents list
-     (the full-width pill; the compact one is a 14 px "!" mark), the status bar and
-     the palette's agent row. Blocked reads without color, by the "!" shape.
-   - `herdsidian-status` bar: the blocked agents are a pill, a button: "Needs you",
-     or "Needs you · N" when N is more than 1, with a `⌘J` key cap. A click does what
+     `blocked` text, an 11 px triangle first. Used by the pane header, the Agents header and
+     the palette's agent row. Agent rows in the list draw no pill: they show the triangle
+     mark. Blocked reads without color, by the triangle shape.
+   - The Agents header pill (`guide-agents`): the blocked agents are a pill, a button: "Needs you",
+     or "Needs you · N" when N is more than 1 (N counts the blocked agents `⌘J` can reach), with a
+     `⌘J` key cap. A click does what
      `⌘J` does: it focuses the next blocked agent (`guide-agents.next-blocked`, after the
-     focused one, wrapping). Tooltip "Go to the blocked agent".
+     focused one, wrapping), and does not fold the header. Tooltip "Go to the blocked agent".
+     On the rail a 28 px triangle button at the top of the list does the same.
    - There is no second right column. Files and Changes are tabs of the right sidebar
      (item 3); the layout has no `panel` column. `mods/herdsidian-tabs/sidebar.js` and
      `lib/sidebar.js` turn `herdsidian-tabs.files`/`.changes`/`.git`/`.notes` into
      `layout.show`/`layout.hide` of the `herdsidian` block plus the selected tab.
-   - `herdsidian-status` bar (28 px, `mainGlass`): machine, branch, the
-     agent count or "N working" (and the "Needs you" pill), and on the right the
-     **Usage** control (h 20, radius `RADIUS.control`, 11 px): the provider of the focused
-     pane in full (12 px icon, main percent, a 40×4 bar, window label), a divider, then
-     every other installed provider compact. Hover or click opens a 280 px card above the
-     bar with every provider, the focused one first and tagged "focused pane", and opencode's
-     7-day cost, Kiro's and Grok's monthly use. From 90 % the percent and the bar use
-     `blocked`. The theme name is not here (it lives in Settings). `⇧⌘P` still opens commands.
+   - There is no status bar. The machine is in the footer, the branch on the selected space's
+     row, the agent count in the Agents header and the "Needs you" pill beside it. The
+     **Usage** pill (footer, see item 1) shows one provider: the focused pane's. Hover opens
+     a 280 px card above the footer with every provider, the focused one first and tagged
+     "focused pane", and opencode's 7-day cost, Kiro's and Grok's monthly use. From 90 % the
+     ring and the percent use `blocked`, and the card shows the blocked mark. The theme name is not
+     here (it lives in Settings). `⇧⌘P` still opens commands.
 3. **Right sidebar** (the `herdsidian` block), 380 px (min 44, max 10000, `window_drag`), hidden until
-   `⇧⌘O`, `⇧⌘E`, `⇧⌘G` or `⇧⌘H`. Same glass as the left sidebar. Header 52 px with a
+   `⇧⌘O`, `⇧⌘E`, `⇧⌘G` or `⇧⌘H`. Same glass as the left sidebar. Header 40 px with a
    segmented control of four equal tabs, **Notes · Files · Changes · Git**, then the
    collapse button. Each tab's tooltip carries its key ("Notes  ⇧⌘O", none when Key hints
    is Off). The Changes tab shows a count badge when there are changes. The chosen
@@ -192,7 +219,7 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      appearance row opens Herdr Settings → Look, because a mod cannot set light or dark),
      **General** (Key hints: Always / On hover / Off; "On hover" because a mod cannot see
      modifier keys while a terminal has the keyboard) and **Layout** (Right sidebar with no
-     key cap, its tab, Sidebar width, Usage in the status bar On / Off).
+     key cap, its tab, Sidebar width, Usage in the sidebar footer On / Off).
    - **Notes tab** (below).
    - Header (Notes tab) with the dot texture (expanded only): vault folder name (semibold), then 28 px
      icon buttons: search, new note, choose vault, collapse (`panel-right`).
@@ -241,7 +268,7 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 19],
      radius 8, the selected one `accentSoft`. All shows at most 4 agents, 6 notes and
      4 commands (the Top hit is not repeated). A single tab shows up to 50, in a list
      that scrolls past 320 px.
-   - Agent row: `statusDot`, the program icon (else its name), the space name, "— <title>"
+   - Agent row: the `statusMark`, the program icon (else its name), the space name, "— <title>"
      in `muted` (cut with an ellipsis), the "Needs you" pill for a blocked agent, and a
      `⌥⌘N` key cap when it is right (see How it behaves). Note row: the name and
      "— <top folder>". Command row: the label and its key cap.
@@ -292,27 +319,28 @@ Look (layout root):
   (it is clear): the pane header, the "!" mark and the actions input use
   `surface`, and `isLight` falls back to `canvas` when `background` is clear.
 - The glass is painted by the mods: sidebars and Notes use `chrome`, the
-  toolbar and status bar use `canvas`, each with 5 % of `accent` mixed in
-  (`glass` and `mainGlass` in `lib/tokens.js`). Glass off, both sheets are
-  opaque. Glass on, each sheet takes the lowest opacity from 70 % up, in 1 %
+  tab row takes the same `chrome` sheet (`k.glass` with the glass on, `t.chrome` with it off;
+  the gutter color is the same value), each with 5 % of `accent` mixed in
+  (`glass` in `lib/tokens.js`). Glass off, the sheet is
+  opaque. Glass on, the sheet takes the lowest opacity from 70 % up, in 1 %
   steps, that keeps `foreground` and `muted` at 4.5:1 on the sheet over a
   pure white and a pure black desktop, and stays opaque when no step does:
 
-  | Theme | Sidebars | Toolbar, status bar |
-  |---|---|---|
-  | `hs_carbon` | 84 % | 83 % |
-  | `hs_carbon_light` | 94 % | 98 % |
-  | `hs_catppuccin` | 79 % | 76 % |
-  | `hs_catppuccin_light` | 98 % | opaque |
-  | `hs_midnight` | 83 % | 83 % |
-  | `hs_midnight_light` | opaque | opaque |
-  | `hs_nord` | 89 % | 87 % |
-  | `hs_nord_light` | 89 % | 94 % |
+  | Theme | Chrome sheet (sidebars, tab row, gutter) |
+  |---|---|
+  | `hs_carbon` | 84 % |
+  | `hs_carbon_light` | 94 % |
+  | `hs_catppuccin` | 79 % |
+  | `hs_catppuccin_light` | 98 % |
+  | `hs_midnight` | 83 % |
+  | `hs_midnight_light` | opaque |
+  | `hs_nord` | 89 % |
+  | `hs_nord_light` | 89 % |
 
   So the light themes show little or no desktop: their `muted` is close to
   4.5:1 on the bare theme color already. An opaque sheet does not raise the
-  contrast: `hs_midnight_light` keeps `muted` at 4.4:1 and
-  `hs_catppuccin_light` at 4.4:1 on the toolbar, glass on or off. The avatar letter (`markLetter`) and
+  contrast: `hs_midnight_light` keeps `muted` at 4.4:1 on the chrome sheet (sidebars and
+  tab row), glass on or off; the other themes reach 4.5:1 or more there. The avatar letter (`markLetter`) and
   the agent badge ring are tuned
   against an opaque `chrome`, so over a wallpaper far from the theme the
   letter can drop below 4.5:1 and the ring shows as a faint edge.
@@ -347,13 +375,14 @@ Look (layout root):
   Agent notices still show (the toast passes `work` visibility to `watched`), and **Go to agent**
   runs `herdsidian.full-off` first. In full width `⌘J` and `⌥⌘1-9` do nothing: the Agents list is hidden.
 - Agent statuses are Herdr's own (`guide-agents` is a clone of `agents`):
-  working spinner, blocked "Needs you" (the shared pill), done dot, idle ring (1.5 px, in the
-  theme's `idle`).
+  working arc (it turns), blocked triangle, done check, idle pause (two bars, in the
+  theme's `idle`) and a dash for unknown. Agent rows draw no "Needs you" pill, only the mark; the pill is in the
+  Agents header.
 - `⌥⌘N` focuses the N-th agent of the list as shown (pinned first, then the
   sort order). Numbers follow the whole list, so folding a group hides rows
   but keeps the numbering.
-- `⌘K` opens the Herdsidian palette (`mod.open:herdsidian`), the same as the toolbar's
-  Search box. `⌘K` again closes it. The shipped `picker` stays on the person's own key.
+- `⌘K` opens the Herdsidian palette (`mod.open:herdsidian`), the same as the Search row
+  of the sidebar (`sidebar-search` in `herdsidian-chrome`, which runs `mod.open` on `herdsidian`; the toolbar has no Search). `⌘K` again closes it. The shipped `picker` stays on the person's own key.
 - The palette:
   - Target: the agent focused when the palette opened (`pickAgent`: the focused agent,
     else the remembered agent of the shown space). It is fixed at open. Moving over
@@ -472,10 +501,10 @@ Look (layout root):
   `#5e81ac`) as alternatives in Settings → Look, the eight mods, `lib/tokens.js`, and
   `keys.json` to merge into the person's.
 - Themes: Nord's `chrome`, `muted` and `blocked` were adjusted so text and
-  dots pass contrast on the glass. `idle` is lighter in the four dark themes so
-  the idle ring reads on the selected row. The ANSI colors are untouched.
+  marks pass contrast on the glass. `idle` is lighter in the four dark themes so
+  the idle mark reads on the selected row. The ANSI colors are untouched.
 - Light themes: `working`, `blocked` and `done` use the darker shades of each
-  palette so the dots read on a light background (3:1 on `chrome`). Latte has
+  palette so the marks read on a light background (3:1 on `chrome`). Latte has
   no dark enough yellow or green: `working` is its yellow darkened to
   `#b8740f` and `done` is its teal `#179299`. Tokyo Night Day `blocked` is its
   `red1` `#c64343`. Nord has no official light
@@ -501,7 +530,7 @@ Look (layout root):
   | `guide-agents` | Agents list with `⌥⌘N` hints. Clone of `agents`. |
   | `herdsidian-tabs` | The toolbar, with the sidebar toggle. Clone of `tabs`. |
   | `herdsidian-pane` | The pane header. Clone of `pane`. |
-  | `herdsidian-status` | The status bar, with Usage. Clone of `workspace-status`. |
+  | `herdsidian-status` | The sidebar footer (machine, Usage pill, Add machine, Settings). Clone of `workspace-status`. |
   | `herdsidian-toast` | Notifications as agent cards at the top right next to the right sidebar: sticky "needs you", login and error cards (an X at the far left closes them; Go to agent / Copy inline at the right; one 60 px row each), timed cards with a timer line paused on hover and while Herdr is inactive, up to three plus "+N more", the same agent or machine replaces in place. Replaces `toast` (layout root `"toast"`). |
 
   The Files tab is the code of Herdr's `files` mod, moved into `herdsidian` (`files-view.js`,
@@ -606,7 +635,7 @@ Look (layout root):
   `accentTrack` (`accent` 12 %: the working bar track), `highlight` (`foreground`
   5 %, 8 % on a light theme: the inset top line),
   `glass` (`chrome` + 5 % `accent`) and `mainGlass` (`canvas` + 5 %
-  `accent`), opaque with the glass off and at a per-theme opacity with it on
+  `accent`; no mod uses it now), opaque with the glass off and at a per-theme opacity with it on
   (see Look), `line` (`foreground` 7 %), `pill` (`foreground` 6 %, also hover), `accentSoft` (`accent` 18 %),
   `glow` (`foreground` 5 %, the top sheen), `glowEnd` (`foreground` 0 %), `blockedSoft` (`blocked`
   15 %), `node` (`muted`), `nodeFar` (`muted` 80 %), `edge` (`foreground`
@@ -619,36 +648,45 @@ Look (layout root):
   raised in 0.05 steps up to 0.6 until it reaches 4.5:1 against the avatar (the mark at 20 % over
   `chrome`; with `window_blur` the real avatar also carries part of the desktop (100 % minus the theme's glass opacity, see Look), so the ratio holds
   only when the wallpaper is close to the theme).
-  `statusDot(theme, status)` gives the dot recipe (fill or ring, pulse).
+  `statusColor(t, status, surface)` gives `{ color, ink }` for a status mark. `status` is working,
+  blocked, done or idle (anything else reads `t.unknown`); `surface` is sidebar, tabs, raised, popover,
+  pane or badge. The theme color is kept when it has 3:1 on every backdrop of the surface (the
+  glass sheet over white and over black with the glass on, plus the pill, `accentSoft` and
+  `blockedSoft` tints). Else it is mixed toward black (light theme) or white (dark theme) in 0.05
+  steps, the first step that passes, at most 12 (0.6), never plain black or white. `ink` is black or
+  white, whichever has more contrast on `color` (the "!" layer). It never throws: a missing color
+  falls back to `muted`. `statusDot(theme, status)` has no mod user; kept, pinned by the locked tokens
+  test. `PULSE` is the same: no mod user, kept, pinned by the locked tokens test.
   Tests: `tests/tokens.test.js`.
 - `lib/ui.js`: `icon(p, size, color)`, a program's icon (a tinted SVG in
   `color`, else the picture as is; null without one), used by `guide-agents`,
-  `herdsidian-tabs` and `herdsidian-pane`. `dot(t, status, size, margin = 0, { pulse = true })`, the
-  round status dot (fill or ring, pulse for working unless `pulse: false`, `mx(margin)` only when
-  positive; the toolbar's tab dot passes `pulse: false`), used by `herdsidian` (palette), `guide-agents`, `herdsidian-tabs` and
-  `herdsidian-pane`. And `glow(k)`, the top sheen shared
-  by `herdsidian-chrome` and `herdsidian-tabs`. It paints the full size of its block with
+  `herdsidian`, `herdsidian-pane`, `herdsidian-status` and `herdsidian-tabs`. `statusMark(t, status, size, surface, mod, { spin = true })`, the
+  status shape (arc, triangle, check, pause, dash; the tabs pass `spin: false`), used by `herdsidian`
+  (palette), `guide-agents`, `guide-spaces`, `herdsidian-tabs`, `herdsidian-pane`,
+  `herdsidian-status` and `herdsidian-toast`. And `glow(k)`, the top sheen of the sidebar brand
+  (`herdsidian-chrome`). It paints the full size of its block with
   `GLOW_ANGLE` from `k.glow` (top) to `k.glowEnd` (bottom edge, fully
-  transparent). Both blocks are 52 px high, so the halves meet at the
-  divider. It uses the global gpui `window`, not herdr's `window` import.
+  transparent). The brand is 40 px high. It uses the global gpui `window`, not herdr's `window` import.
   Also in `ui.js`: `headerDots(k, mod, blockX = 0)` (the dot texture, see Header dots),
-  `alertMark(t, size, surface)` (the "!" mark), `needsPill(t, k, surface, label)` (the
-  "Needs you" pill), `workingBar(t, k, width, inset = 0)` (the working bar, inset from
-  each side; null until the track has length) and `keycap(t, text)` (the small key cap:
-  h 18, radius 4, hairline `k.line`, 10.5 px `muted`; used by `herdsidian` and
-  `guide-spaces`). They are used by `herdsidian-chrome`, `herdsidian-tabs`, `herdsidian`
-  (dots, palette pill), `guide-agents`, `guide-spaces`, `herdsidian-pane` and `herdsidian-status`.
+  `needsPill(t, k, surface, mod, label)` (the
+  "Needs you" pill; used by `guide-agents` (Agents header), `herdsidian` (palette) and
+  `herdsidian-pane`), `workingBar(t, k, width, inset = 0)` (the working bar, inset from
+  each side; null until the track has length; used by `herdsidian-pane`) and `keycap(t, text)` (the small key cap:
+  h 18, radius 4, hairline `k.line`, 10.5 px `muted`; used by `herdsidian`, `herdsidian-chrome`,
+  `guide-agents` and `guide-spaces`). `headerDots` is used by `herdsidian-chrome` and `herdsidian`,
+  `glow` by `herdsidian-chrome`.
   It imports `gpui-kit`, so Node tests do not import it.
 - `lib/layout.js`: `find(node, id)`, a tree search used by `herdsidian`,
-  `herdsidian-chrome`, `herdsidian-tabs`, `guide-agents` and `guide-spaces`. And the
+  `herdsidian-tabs`, `herdsidian-toast`, `herdsidian-status` and `guide-agents`. And the
   sidebar rail helpers `narrow()` (width under 160 px) and `toggleSidebar()`
-  (`narrow` is used by `guide-agents`, `guide-spaces` and `herdsidian-chrome`;
+  (`narrow` is used by `guide-agents`, `guide-spaces`, `herdsidian-chrome` and `herdsidian-status`;
   `toggleSidebar` by `guide-agents` and `herdsidian-chrome`). It imports `herdr`, so
   Node tests do not import it.
 - `lib/keys.js`: `formatChord(keys)` and `keyHint(bindings, action, layoutName)`, the
   key hints read from `keys()` (the `layout:<name>` section first, then `global`).
-  Used by `herdsidian` (palette) and `herdsidian-tabs`, which shows the bound key
-  beside each tab, New, Files, Changes and Search, and in the Notes tooltip; no key, no hint.
+  Used by `herdsidian` (palette), `herdsidian-chrome` (the Search row), `guide-agents`
+  and `herdsidian-tabs`, which shows the bound key
+  beside each tab, New, Files and Changes, and in the Notes tooltip; no key, no hint.
   Also `SETTING_DEFAULTS` and `readSettings(raw)`, the defaults and validation of the
   settings store. Pure, so Node tests import it.
 - `lib/settings.js`: the global `settings` store. `settings()` reads
@@ -662,7 +700,7 @@ Look (layout root):
   elsewhere keep their key. Changed from ⌘K → Settings, whose Layout
   section also selects the right sidebar tab (`herdsidian-tabs.notes` / `.files` /
   `.changes` / `.git`), the sidebar width (`herdsidian.expand` / `herdsidian.rail`, handled by
-  Notes' `nextCommand()`) and Usage in the status bar. Imports `herdr`; in `herdsidian-tabs` it is imported as
+  Notes' `nextCommand()`) and Usage in the sidebar footer. Imports `herdr`; in `herdsidian-tabs` it is imported as
   `herdsidianSettings`, because Herdr's own `settings()` is used there too.
 - Copy rule: `lib/tokens.js`, `lib/ui.js`, `lib/layout.js`, `lib/keys.js`, `lib/settings.js` and `lib/glass.js` (in `herdsidian` and `herdsidian-tabs`) are the
   canonical files. Each mod that uses one carries a byte-identical
@@ -695,8 +733,8 @@ Look (layout root):
   | `guide-agents.order` | `guide-agents` | The first 9 agent addresses, in list order. |
 
 - The overlay: `mods/herdsidian/mod.json` has the `overlay` block, and `keys.json` binds
-  `cmd-k` to `mod.open:herdsidian` in `layout:herdsidian`. `herdsidian-tabs` runs
-  `mod.open {name: "herdsidian"}` from its Search box. `npm run lint` checks that every
+  `cmd-k` to `mod.open:herdsidian` in `layout:herdsidian`. `herdsidian-chrome` runs
+  `mod.open {name: "herdsidian"}` from its Search row. `npm run lint` checks that every
   `mod.open:<name>` in `keys.json` names a mod in `mods/` or one shipped with Herdr
   (`picker` is on that list).
 
@@ -745,7 +783,7 @@ Look (layout root):
   (`cloned_from` in each `mod.json`). Fixes in newer Herdr versions do not
   reach them: when Herdr updates, diff each clone with the shipped mod.
 - Disclosure: `herdsidian-status` runs programs, reads credentials and reaches the network
-  (the Usage hover, `usage.js`; nothing runs with "Usage in the status bar" off). On the first hover, and then at most every 5 minutes per
+  (the Usage hover, `usage.js`; nothing runs with "Usage in the sidebar footer" off). On the first hover, and then at most every 5 minutes per
   agent, it runs `/bin/sh -c` with `/usr/bin/security`, `/usr/bin/plutil`, `/usr/bin/curl`, `cat`, `find`, `stat`, `sort`,
   `head`, `grep` and `tail`, and `opencode stats --days 7`. It reads Claude Code's login (Keychain
   item `Claude Code-credentials`, else `~/.claude/.credentials.json`) and Codex's session
@@ -769,6 +807,16 @@ Look (layout root):
   line wins. Grok: the same listing and reads for the hook's state files,
   `${XDG_STATE_HOME:-~/.local/state}/herdsidian/grok/*.json`. `usage.js` is pure (parsers, formatting, scripts, cache) and has Node tests
   in `tests/usage.test.js` and `tests/usage-view.test.js`.
+- Disclosure: `herdsidian-tabs` rewrites the person's layout file once on update. On start the
+  toolbar copy (or the router copy while `work` is hidden) reads `${appHome()}/layouts/<name>.json`
+  (the active layout, or a clone of it). Only a file with the 1.12 shape is changed, field by field
+  and in place (the `status` block removed, the header and footer heights, the footer content, the
+  `work-body` padding and `traffic_lights`); every other field stays, and a file with another shape
+  is left alone. The write is a compare-and-swap (read, change, write only if the text is still the
+  one read), so a second start or a second copy changes nothing more. It never runs `layout.set` and
+  never touches `layouts/.state/`: the person's theme, widths and picks stay. It also keeps the
+  gutter color in the same file when the theme changes, as before. The Herdr window buttons move at
+  the next start. No new program, no network, no credential read.
 - Disclosure: `guide-agents` reads agent files (the Context window on each agent row; nothing
   runs with "Context in the sidebar" off). Every 30 s while agents are listed it runs read-only
   `/bin/sh -c` with `find`, `stat`, `sort`, `head`, `tail` and `grep`. For Claude Code

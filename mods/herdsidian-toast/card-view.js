@@ -2,7 +2,7 @@
 // main.js passes the card, the handlers and the clock in. Numbers follow the SPEC (A) block of the reference.
 import { div, svg, image } from "gpui-kit";
 import { RADIUS, alpha } from "./tokens.js";
-import { alertMark } from "./ui.js";
+import { statusMark } from "./ui.js";
 import { A, heightOf, isSticky } from "./stack.js";
 
 const PAD_X = 14;
@@ -27,8 +27,8 @@ function tile(card, t) {
     ? (card.icon.tint ? svg(card.icon.path).size(14).flex_none().text_color(t.muted) : image(card.icon.path).w(14).h(14).flex_none())
     : div().text_size(12).font_weight(600).text_color(t.muted).child(card.letter ?? "");
   const ring = card.kind === "blocked"
-    ? div().size(16).right(-6).bottom(-6).child(alertMark(t, 12, t.popover))
-    : div().size(12).right(-4).bottom(-4).child(div().size(8).rounded_full().bg(t.done));
+    ? div().size(16).right(-6).bottom(-6).child(statusMark(t, "blocked", 14, "popover", "herdsidian-toast"))
+    : div().size(12).right(-4).bottom(-4).child(statusMark(t, "done", 12, "popover", "herdsidian-toast"));
   return base.relative().bg(alpha(t.foreground, 0.1)).child(glyph)
     .child(ring.id(`toast-badge-${card.id}`).absolute().rounded_full().bg(t.popover).flex().items_center().justify_center());
 }

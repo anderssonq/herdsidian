@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { KEY_HINT_VALUES, SETTING_DEFAULTS, SIDEBAR_TABS, keyHintLabel, nextKeyHints, readSettings, settingSections, showKeyHint } from "../lib/keys.js";
 
-test("defaults: key hints on hover, usage in the status bar on", () => {
+test("defaults: key hints on hover, usage in the sidebar footer on", () => {
   assert.deepEqual(SETTING_DEFAULTS, { keyHints: "modifier", usageInStatus: true, contextInSidebar: true });
   assert.deepEqual(readSettings(undefined), SETTING_DEFAULTS);
   assert.deepEqual(readSettings(null), SETTING_DEFAULTS);
@@ -73,7 +73,7 @@ test("settingSections: Layout rows and actions", () => {
   assert.equal(width.label, "Sidebar width");
   assert.equal(width.detail, "Expanded");
   assert.deepEqual(width.action, { type: "run", name: "herdsidian.rail", args: {} });
-  assert.equal(usage.label, "Usage in the status bar");
+  assert.equal(usage.label, "Usage in the sidebar footer");
   assert.equal(usage.detail, "On");
   assert.deepEqual(usage.action, { type: "setting", name: "usageInStatus", value: false });
 });

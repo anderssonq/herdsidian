@@ -5,7 +5,7 @@ import { state, fakeCx, element, walk } from "./support/mod-stubs.js";
 
 const stubs = globalThis.__herdsidianStubs;
 stubs["gpui-kit"].div = () => element("div");
-stubs["gpui-kit"].svg = (path) => element("svg");
+stubs["gpui-kit"].svg = (path) => element("svg", path);
 stubs["gpui-base"].h_flex = () => element("div");
 stubs["gpui-base"].v_flex = () => element("div");
 stubs.herdr.spaces = () => SPACES; // the mod captures these at import, so set before it loads
@@ -85,10 +85,11 @@ test("with key hints on the key cap shows on every row of the first nine, with n
   assert.equal(call(row(view, cx, "a"), "tooltip"), undefined);
 });
 
-test("the key cap, both pills and the blocked dot show together on one row with no hover", () => {
+test("the key cap, both pills and the blocked mark show together on one row with no hover", () => {
   const { view, cx } = mount({ "/r/b": git({ ahead: 3, behind: 1 }) });
   state.shared["herdsidian.settings"] = { keyHints: "always" };
-  const dot = (id) => walk(row(view, cx, id)).some((n) => call(n, "size")?.[0] === 6 && call(n, "bg"));
+  // S2: the status mark (an svg of mods/guide-spaces/status/) in place of the 6 px round dot.
+  const dot = (id) => walk(row(view, cx, id)).some((n) => n.kind === "svg" && n.arg === "mods/guide-spaces/status/blocked.svg");
   const arrows = (id) => texts(row(view, cx, id)).filter((s) => /[↑↓]/.test(s));
   assert.deepEqual(arrows("b"), ["↑3", "↓1"]);
   assert.ok(texts(row(view, cx, "b")).includes("⌃2"));
@@ -115,11 +116,14 @@ test("a stored space color that is unknown or short hex falls back to the accent
   assert.equal(call(avatar("b"), "bg")[0], "#11223333");
 });
 
-test("a blocked space shows a 6 px dot, others do not", () => {
+test("a blocked space shows the blocked mark and no round dot, others show neither", () => {
   const { view, cx } = mount();
+  const mark = (id) => walk(row(view, cx, id)).some((n) => n.kind === "svg" && n.arg === "mods/guide-spaces/status/blocked.svg");
   const dot = (id) => walk(row(view, cx, id)).some((n) => call(n, "size")?.[0] === 6 && call(n, "bg"));
+  assert.equal(mark("a"), false);
+  assert.equal(mark("b"), true);
   assert.equal(dot("a"), false);
-  assert.equal(dot("b"), true);
+  assert.equal(dot("b"), false);
 });
 
 test("the header shows the number of spaces, not the key hint", () => {

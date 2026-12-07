@@ -3,6 +3,8 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fakeCx, element, walk } from "./support/mod-stubs.js";
+import { themeOf } from "./support/themes.js";
+import { contrast, expectedColor, over, isHex, marks, anyMarks, sizeOf, tintOf } from "./support/marks-kit.js";
 
 // A theme whose keys all differ, so a test can tell accent from ansi5.
 const hue = (key) => "#" + [...String(key)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 0xffffff, 7).toString(16).padStart(6, "0");
@@ -15,9 +17,10 @@ const herdr = stubs.herdr;
 herdr.panes = () => [current];
 herdr.props = () => ({ pane: "p1" });
 herdr.home = () => "/h";
-herdr.theme = () => palette;
+let theme = palette;
+herdr.theme = () => theme;
 stubs["gpui-kit"].div = () => element("div");
-stubs["gpui-kit"].svg = () => element("svg");
+stubs["gpui-kit"].svg = (path) => element("svg", path);
 stubs["gpui-kit"].Background = { linear_gradient: (angle, from, to) => ({ angle, from, to }) };
 stubs["gpui-base"].h_flex = () => element("div");
 
@@ -105,25 +108,81 @@ test("PANE_RADIUS equals the layout's pane radius", () => {
   assert.equal(main(layout).content.pane.radius, PANE_RADIUS);
 });
 
-test("the Needs you pill has no border and holds the \"!\" mark", () => {
-  const pill = needsPill(palette, tokens(palette), "#123456");
+const MOD = "herdsidian-pane";
+// The triangle and its "!" layer (S1, S4): two SVGs of the mod, the triangle tinted by the pushed status color
+// (3:1 is checked on the real themes below), the "!" in black or white (4.5:1 on the triangle). Never a round element.
+function assertTriangle(root, size, label) {
+  const [triangle, ...extra] = marks(root, MOD, "blocked");
+  const [bang, ...extraBang] = marks(root, MOD, "blocked-mark");
+  assert.ok(triangle, `${label}: the triangle mods/${MOD}/status/blocked.svg is drawn`);
+  assert.ok(bang, `${label}: the "!" layer mods/${MOD}/status/blocked-mark.svg is drawn`);
+  assert.equal(extra.length + extraBang.length, 0, `${label}: one triangle and one "!"`);
+  assert.equal(sizeOf(triangle), size, `${label}: ${size} px`);
+  const want = expectedColor(palette, "blocked", "pane");
+  const color = tintOf(triangle), ink = tintOf(bang);
+  assert.ok(isHex(color) && isHex(ink), `${label}: tints are #rrggbb, got ${color} and ${ink}`);
+  assert.equal(color.toLowerCase(), want.color.toLowerCase(), `${label}: the triangle uses the color of surface "pane"`);
+  assert.equal(ink.toLowerCase(), want.ink.toLowerCase(), `${label}: the "!" uses the ink of surface "pane"`);
+  assert.ok(["#000000", "#ffffff"].includes(ink.toLowerCase()), `${label}: the "!" is black or white, got ${ink}`);
+  assert.ok(contrast(ink, color) >= 4.5, `${label}: the "!" has 4.5:1 on the triangle`);
+}
+
+test("the Needs you pill has no border and holds the triangle mark, not a round \"!\" (S1, S2, S4)", () => {
+  const pill = needsPill(palette, tokens(palette), "pane", MOD);
   assert.ok(pill.calls.every(([name]) => !name.startsWith("border")), "no border call");
   assert.ok(pill.kids.includes("Needs you"));
-  const mark = pill.kids.find((kid) => typeof kid === "object" && kid.kids.includes("!"));
-  assert.ok(mark, "the \"!\" mark is a child of the pill");
-  assert.deepEqual(call(mark, "bg"), [palette.blocked]);
-  assert.deepEqual(call(mark, "text_color"), ["#123456"]);
+  assert.ok(!walk(pill).some((n) => n.kids.includes("!")), "no \"!\" text");
+  assert.equal(walk(pill).filter((n) => n.calls.some(([name]) => name === "rounded_full")).length, 0, "no round mark");
+  assertTriangle(pill, 11, "the pill");
 });
 
-test("a blocked pane shows the pill; a working pane shows the bar and no status dot; a done pane shows a dot", () => {
+test("a blocked pane shows the pill with the triangle; a working pane shows the bar and no mark; a done pane shows the check (S2)", () => {
   const blocked = mount("blocked", 800).tree;
   assert.ok(walk(blocked).some((n) => n.kids.includes("Needs you")));
   assert.equal(statusDots(blocked).length, 0);
-  assert.equal(statusDots(mount("working", 800).tree).length, 0);
-  const done = statusDots(mount("done", 800).tree);
-  assert.equal(done.length, 1);
-  assert.deepEqual(call(done[0], "bg"), [palette.done]);
+  assertTriangle(blocked, 11, "blocked pane");
+  assert.equal(marks(blocked, MOD, "done").length, 0, "a blocked pane has no check");
+
+  const working = mount("working", 800).tree;
+  assert.equal(statusDots(working).length, 0);
+  assert.equal(anyMarks(working, MOD).length, 0, "the working bar stays and the header has no mark");
+
+  const done = mount("done", 800).tree;
+  assert.equal(statusDots(done).length, 0, "no round status dot is left");
+  const [check, ...extra] = marks(done, MOD, "done");
+  assert.ok(check, `the check mods/${MOD}/status/done.svg is drawn`);
+  assert.equal(extra.length, 0);
+  assert.equal(sizeOf(check), 12, "the check is 12 px");
+  assert.ok(isHex(tintOf(check)), `the tint is #rrggbb, got ${tintOf(check)}`);
+  assert.equal(tintOf(check).toLowerCase(), expectedColor(palette, "done", "pane").color.toLowerCase(), "the check uses the color of surface \"pane\"");
+  assert.equal(marks(done, MOD, "blocked").length, 0, "a done pane has no triangle");
 });
+
+// S4: 3:1 on the pane surface, plain and under the blockedSoft tint, in the 8 real themes (the hash palette is not a theme).
+test("the pane marks have 3:1 on the pane surface and the pill's \"!\" 4.5:1 on its triangle, in the 8 themes", () => {
+  const names = ["carbon", "carbon_light", "catppuccin", "catppuccin_light", "midnight", "midnight_light", "nord", "nord_light"];
+  try {
+    for (const name of names) {
+      const t = theme = themeOf(name);
+      const backdrops = [t.surface, over(tokens(t).blockedSoft, t.surface)];
+      const done = marks(mount("done", 800).tree, MOD, "done")[0];
+      assert.ok(done, `${name}: the check is drawn`);
+      const blocked = mount("blocked", 800).tree;
+      const triangle = marks(blocked, MOD, "blocked")[0], bang = marks(blocked, MOD, "blocked-mark")[0];
+      assert.ok(triangle && bang, `${name}: the triangle and its "!" are drawn`);
+      for (const [label, mark] of [["check", done], ["triangle", triangle]]) {
+        for (const b of backdrops) assert.ok(contrast(tintOf(mark), b) >= 3, `${name}: the ${label} has 3:1 on ${b}`);
+      }
+      assert.ok(contrast(tintOf(bang), tintOf(triangle)) >= 4.5, `${name}: the "!" has 4.5:1 on the triangle`);
+    }
+  } finally { theme = palette; }
+});
+
+for (const status of ["idle", undefined]) {
+  test(`a ${status} pane header draws no status mark`, () => {
+    assert.equal(anyMarks(mount(status, 800).tree, MOD).length, 0);
+  });
+}
 
 test("the header's size handler stores the width and redraws only a working pane", () => {
   const { view, cx, tree } = mount("working");

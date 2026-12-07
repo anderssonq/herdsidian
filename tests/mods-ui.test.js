@@ -125,12 +125,13 @@ test("the sidebar toggle looks pressed only while the block is shown", async () 
   }
 });
 
-test("the toolbar order is tabs, +, Search, the sidebar toggle", async () => {
+test("the toolbar order is tabs, +, the sidebar toggle, and it has no Search box", async () => {
   const { tree } = await renderTabs();
   const order = walk(tree).map((n) => n.nodeId).filter((id) => ["tab-bar", "tab-new", "search", "sidebar-toggle"].includes(id));
-  assert.deepEqual(order, ["tab-bar", "tab-new", "search", "sidebar-toggle"]);
-  const search = findById(tree, "search");
-  assert.ok(hasCall(search, "w", 220));
+  assert.deepEqual(order, ["tab-bar", "tab-new", "sidebar-toggle"]);
+  assert.equal(findById(tree, "search"), null);
+  const texts = walk(tree).flatMap((n) => n.kids).filter((k) => typeof k === "string");
+  assert.ok(!texts.includes("Search"));
 });
 
 test("the toolbar has no Usage control, no segmented pill and no Notes toggle", async () => {

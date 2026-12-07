@@ -8,7 +8,7 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home } from "herdr";
 import { tokens, RADIUS } from "./tokens.js";
-import { icon, dot, needsPill, workingBar } from "./ui.js";
+import { icon, statusMark, needsPill, workingBar } from "./ui.js";
 
 // The pane card's corner radius. Must match "radius" in layouts/herdsidian.json (a test checks it).
 export const PANE_RADIUS = 8;
@@ -78,9 +78,9 @@ export default class Pane extends View {
       .child(div().flex_none().truncate().max_w(260).font_medium().text_color(t.foreground).child(name))
       .child(div().flex_1().truncate().text_color(t.muted).child(folder(p.cwd)))
       .when(bar, el => el.child(bar))
-      // Working shows the bar instead of a dot.
-      .when(st === "done", el => el.child(dot(t, st, 6)))
-      .when(st === "blocked", el => el.child(needsPill(t, k, t.surface)))
+      // Working shows the bar instead of a mark.
+      .when(st === "done", el => el.child(statusMark(t, st, 12, "pane", "herdsidian-pane")))
+      .when(st === "blocked", el => el.child(needsPill(t, k, "pane", "herdsidian-pane")))
       .when(this.hovered, el => el
         .child(this.button(t, k, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
         .child(this.button(t, k, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))

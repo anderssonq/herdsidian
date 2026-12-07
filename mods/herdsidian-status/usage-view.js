@@ -1,12 +1,12 @@
-// The Usage control in the status bar and its hover card. Colors come from theme() and tokens.js (ADR-0001).
-import { div } from "gpui-kit";
+// The Usage pill in the sidebar footer and its hover card. Colors come from theme() and tokens.js (ADR-0001).
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, HoverCard } from "gpui-base";
-import { RADIUS } from "./tokens.js";
-import { alertMark, icon } from "./ui.js";
+import { RADIUS, statusColor } from "./tokens.js";
+import { icon, statusMark } from "./ui.js";
 import { EMPTY_FAILED, EMPTY_NONE, errorText, formatAge, windowView } from "./usage.js";
 import { formatTokens } from "./agent-files.js";
 import { GROK_NOTE, formatUsd, twoDecimals } from "./usage-month.js";
-import { reading } from "./usage-status.js";
+import { HIGH_PERCENT, reading } from "./usage-status.js";
 
 const BAR_WIDTH = 56;
 
@@ -18,7 +18,9 @@ const row = (t, k, w, now, zeroPast) => {
   const v = windowView(w, now, zeroPast);
   return h_flex().gap(8).items_center().text_size(12)
     .child(div().w(28).flex_none().text_color(t.muted).child(v.label))
-    .child(div().w(34).flex_none().child(v.percentText))
+    .child(h_flex().w(48).flex_none().gap(3).items_center()
+      .child(div().w(34).flex_none().child(v.percentText))
+      .when(v.percent >= HIGH_PERCENT, (el) => el.child(statusMark(t, "blocked", 11, "raised", "herdsidian-status"))))
     .child(bar(t, k, v.percent))
     .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(v.resetText));
 };
@@ -75,36 +77,29 @@ export function usageCard(t, k, { providers, agentsKnown, failed, view, now, foc
   ]));
 }
 
-// The primary provider in full: icon, main number, 40 x 4 bar and window label. At 90 % and over
-// the number and the fill are t.blocked, with the alert mark before the number.
-const primaryPart = (t, k, p, r) => {
-  const color = r.high ? t.blocked : t.foreground;
+// The ring file for a percent: ring-000 to ring-100 in 5 % steps.
+const ringFile = (percent) => `mods/herdsidian-status/ring/ring-${String(Math.min(100, Math.max(0, Math.round(percent / 5) * 5))).padStart(3, "0")}.svg`;
+
+// The primary provider: a ring and its percent, or the provider icon and its text when it has no
+// percent (a cost, a credit count, no reading yet). At 90 % and over both use the blocked color.
+const primaryPart = (t, p, r) => {
+  const color = r.high ? statusColor(t, "blocked", "sidebar").color : t.foreground;
   return h_flex().id("usage-primary").gap(6).items_center()
-    .when(Boolean(p.icon), (el) => el.child(icon(p, 12, t.foreground)))
-    .when(r.high, (el) => el.child(alertMark(t, 11, t.canvas)))
-    .child(div().id("usage-percent").text_color(color).child(r.text))
-    .when(r.percent !== null, (el) => el.child(div().id("usage-bar").w(40).h(4).flex_none().rounded_full().bg(k.accentTrack).overflow_hidden()
-      .child(div().id("usage-fill").h(4).w(`${r.percent}%`).bg(r.high ? t.blocked : t.accent))))
-    .when(Boolean(r.label), (el) => el.child(div().id("usage-label").text_color(t.muted).child(r.label)));
+    .when(r.percent !== null, (el) => el.child(svg(ringFile(r.percent)).size(12).flex_none().text_color(color)))
+    .when(r.percent === null && Boolean(p.icon), (el) => el.child(icon(p, 12, t.foreground)))
+    .child(div().id("usage-percent").text_color(color).child(r.text));
 };
 
-// Every other provider, compact: icon and main number, muted.
-const compactPart = (t, p, r) => h_flex().id(`usage-other-${p.key}`).gap(4).items_center().text_color(t.muted)
-  .when(Boolean(p.icon), (el) => el.child(icon(p, 12, t.muted)))
-  .child(r.text);
-
-// The control right of the status bar. `providers`: primary first. Hovering opens the card above it
-// at once, right-aligned, and it closes 150 ms after the pointer has left both; a click loads the readings.
+// The Usage pill in the sidebar footer. `providers`: primary first. Hovering opens the card above it
+// at once, from its left edge, and it closes 150 ms after the pointer has left both; a click loads the readings.
 export function usageStatusControl(t, k, { providers, view, now, onHover, card }) {
-  const [primary, ...others] = providers;
-  const control = h_flex().id("usage").h(20).flex_none().px(8).gap(10).items_center().rounded(RADIUS.control).text_size(11).text_color(t.muted)
+  const [primary] = providers;
+  const control = h_flex().id("usage").h(20).flex_none().px(8).gap(6).items_center().rounded(RADIUS.control).text_size(11).text_color(t.muted)
     .cursor_pointer().hover((s) => s.bg(k.pill))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_hover(onHover)
     .on_click(() => onHover(true))
     .when(!primary, (el) => el.child("Usage"))
-    .when(Boolean(primary), (el) => el.child(primaryPart(t, k, primary, reading(primary.key, view(primary.key), now))))
-    .when(others.length > 0, (el) => el.child(div().id("usage-divider").w(1).h(12).flex_none().bg(k.line)))
-    .children(others.map((p) => compactPart(t, p, reading(p.key, view(p.key), now))));
-  return HoverCard.new("usage-card").open_delay(0).close_delay(150).anchor("bottom_right").trigger(control).content(card);
+    .when(Boolean(primary), (el) => el.child(primaryPart(t, primary, reading(primary.key, view(primary.key), now))));
+  return HoverCard.new("usage-card").open_delay(0).close_delay(150).anchor("bottom_left").trigger(control).content(card);
 }
