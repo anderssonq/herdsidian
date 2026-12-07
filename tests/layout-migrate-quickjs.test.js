@@ -31,7 +31,7 @@ function find(node, id, parent = null) {
 }
 const node = (tree, id) => find(tree, id)?.node;
 
-// The spec's field list (U1, P1), applied to a copy of the 1.12 tree.
+// The spec's field list (U1), applied to a copy of the 1.12 tree. Search lives in the brand row (Q8): no node is added.
 function migrated(tree) {
   const next = copy(tree);
   const status = find(next, "status");
@@ -43,9 +43,6 @@ function migrated(tree) {
   footer.content.mod = "herdsidian-status";
   node(next, "work-body").padding = [2, 4];
   if (Object.hasOwn(next, "traffic_lights")) next.traffic_lights = [16, 13];
-  const brand = find(next, "brand");
-  brand.parent.children.splice(brand.parent.children.indexOf(brand.node) + 1, 0,
-    { id: "sidebar-search", type: "block", content: { mod: "herdsidian-chrome", props: { search: true } }, size: { px: 38 } });
   return next;
 }
 const MIGRATED = migrated(JSON.parse(FIXTURE));

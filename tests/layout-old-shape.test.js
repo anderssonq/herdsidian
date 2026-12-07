@@ -25,7 +25,8 @@ const { default: Chrome } = await import("../mods/herdsidian-chrome/main.js");
 const FIXTURE = readFileSync(new URL("./fixtures/layout-1.12.0.json", import.meta.url), "utf8");
 const OLD = () => JSON.parse(FIXTURE);
 
-// The 1.13 tree for the cases that need a layout with no `status` block (the spec's field list, U1).
+// The 1.13 tree for the cases that need a layout with no `status` block (the spec's field list, U1; Search lives
+// in the brand row, Q8, so no node is added).
 function NEW() {
   const tree = OLD();
   const sidebar = tree.children.find((c) => c.id === "sidebar"), work = tree.children.find((c) => c.id === "work");
@@ -37,7 +38,6 @@ function NEW() {
   footer.content.mod = "herdsidian-status";
   work.children.find((c) => c.id === "work-body").padding = [2, 4];
   tree.traffic_lights = [16, 13];
-  sidebar.children.splice(1, 0, { id: "sidebar-search", type: "block", content: { mod: "herdsidian-chrome", props: { search: true } }, size: { px: 38 } });
   return tree;
 }
 

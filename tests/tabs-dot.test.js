@@ -1,4 +1,4 @@
-// A tab's status in the toolbar is statusMark (S1, S2): one shape per status, still (no spin) in the tabs (S3),
+// A tab's status in the toolbar is statusMark (S1, S2): one shape per status, working turning with spin(900) in the tabs too (Q10),
 // tinted for the surface it sits on: "raised" on the active tab, "tabs" on the others (S4).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -31,14 +31,14 @@ test("statusColor exists to tint the marks", () => {
   assert.equal(typeof tokens.statusColor, "function", "lib/tokens.js exports statusColor(t, status, surface)");
 });
 
-test("a working tab's mark is the still working shape: 12 px, tinted, no spin and no round dot", () => {
+test("a working tab's mark is the working shape: 12 px, tinted, spin(900) and no round dot", () => {
   statuses = ["working", "idle"];
   current = themeOf("carbon");
   const tab = walk(render()).find((n) => n.nodeId === "tab-t1");
   const mark = markOf(tab, "working");
   assert.ok(mark, "an svg of mods/herdsidian-tabs/status/working.svg in the tab");
   assert.ok(hasCall(mark, "size", 12));
-  assert.ok(!hasCall(mark, "spin"), "working stays still in the tabs");
+  assert.ok(hasCall(mark, "spin", 900), "working turns in the tabs too");
   assert.equal(lastArg(mark, "text_color"), tokens.statusColor(current, "working", "raised").color);
   assert.ok(!walk(tab).some((n) => hasCall(n, "rounded_full")), "no round dot");
 });
@@ -58,7 +58,8 @@ test("each status draws its own shape, tinted for the surface: raised on the act
         const raised = tokens.statusColor(current, status, "raised").color, tabs = tokens.statusColor(current, status, "tabs").color;
         assert.equal(lastArg(active, "text_color"), raised, `${label}: active tab`);
         assert.equal(lastArg(other, "text_color"), tabs, `${label}: other tab`);
-        assert.ok(!hasCall(active, "spin") && !hasCall(other, "spin"), `${label}: no spin`);
+        if (status === "working") assert.ok(hasCall(active, "spin", 900) && hasCall(other, "spin", 900), `${label}: spin(900)`);
+        else assert.ok(!hasCall(active, "spin") && !hasCall(other, "spin"), `${label}: no spin`);
         if (raised !== tabs) differs += 1;
       }
     }

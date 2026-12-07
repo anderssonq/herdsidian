@@ -158,8 +158,8 @@ herdsidian: ~/code/acme-api
   use (Grok needs the status-line script, see below). An off switch in Settings (**Usage in
   the sidebar footer**) hides it and stops every fetch. The footer also holds the machine,
   Add machine and Settings. On the rail it is the Settings button alone.
-- **Search and branch in the sidebar.** There is no status bar. A Search row sits under the
-  brand header (`⌘K`). The branch of the selected space is a chip on its row. The Agents header
+- **Search and branch in the sidebar.** There is no status bar. The brand header holds a Search
+  field (`⌘K`) and the sidebar toggle; on the rail Search is a button at the top of the Spaces rail. The branch of the selected space is a chip on its row. The Agents header
   shows "Agents · N" and the "Needs you" pill.
 - **Settings in `⌘K`.** **Theme**: four family rows (Carbon, Midnight, Catppuccin, Nord) that set
   the dark and the light half together; one appearance row opens Herdr Settings → Look,
@@ -186,7 +186,7 @@ herdsidian: ~/code/acme-api
   cards (turn the glass off in ⌘K → Settings → Window glass). Eight themes, every color derived from the theme:
   `hs_carbon` (default), `hs_midnight` (Tokyo Night), `hs_catppuccin` (Mocha),
   `hs_nord`, and a light version of each. The 40 px header bands carry a fine dot texture,
-  and the sidebar header shows the Herdsidian icon.
+  and the sidebar header holds the Search field.
 - **Quiet Spaces.** Each space is an avatar, its name and a few signals: ahead/behind pills,
   a triangle when blocked, and the `⌃N` key on the first nine rows. The branch is in the row's
   tooltip. Hover a space or an agent for an Archive button: it moves to a folded
@@ -196,7 +196,8 @@ herdsidian: ~/code/acme-api
   Agents header (with the count when more than one) jumps to the blocked agent.
 - **Status marks and rails.** Each status has its own shape (an arc that turns for working, a
   triangle for blocked, a check for done, a pause for idle, a dash for unknown). In Priority, a
-  2 px rail in the status color groups the rows of a status, with no title.
+  2 px rail in the status color groups the rows of a status, with no title. Click the rail to fold
+  the section to one line ("Working · 3 ▸"); click the line to open it.
 - **Working bar.** While an agent works, a thin moving bar runs along the top of its pane.
 - **Agent cards.** Herdr's notices show as agent cards at the top right, beside the right
   sidebar. A "Needs you" card stays until you act: the X at its far left closes it and
@@ -237,8 +238,8 @@ Then press `⇧⌘O` and **Choose a vault**.
    `mods/` only. The toolbar mod then migrates your `layouts/herdsidian.json` once, in place,
    when Herdr reloads the updated mods. Do not copy the layout over yours: you would lose glass Off and your
    edits. Herdr reads the window buttons only at start, so only they move at the next start.
-   A layout with another shape is left alone and then shows no footer and no Search row: copy the new
-   `layouts/herdsidian.json` to get them (you lose glass Off and your own edits in that file). If you installed an earlier
+   A layout with another shape is left alone and then shows no footer: copy the new
+   `layouts/herdsidian.json` to get it (you lose glass Off and your own edits in that file). If you installed an earlier
    version, remove the old `themes/herdsidian_*.json` files. Copy `mods/herdsidian` before
    `mods/herdsidian-tabs`: the new toolbar opens a window that only the new herdsidian mod can draw.
 2. Merge the `layout:herdsidian` and `mod:herdsidian` sections of `keys.json` into
@@ -288,7 +289,7 @@ Then bind a key in `keys.json`, for example
 | `⇧⌘E` / `⇧⌘G` / `⇧⌘H` | Show the right sidebar on Files / Changes / Git; pressed on that tab, hide it |
 | `⌘J` | Focus the next agent that needs you (wraps) |
 | `⌘L` | Link the open note to the focused agent's space (no note open: open the picker) |
-| `⌘K` | Open the Herdsidian palette (the Search row in the left sidebar does the same) |
+| `⌘K` | Open the Herdsidian palette (the Search field in the sidebar header does the same) |
 | `↵` | In the palette: open the note, focus the agent or run the command |
 | `⌘↵` | On a note's context strip: Send to agent. In the palette: paste the selected note's path into the agent that was focused when you pressed `⌘K` (no Enter) |
 | `⇥` | In the palette: preview the selected note |
@@ -311,7 +312,7 @@ don't change.
 
 ## The ⌘K palette
 
-`⌘K` (or the Search row in the left sidebar) opens a popup at the top of the window, 680 px wide,
+`⌘K` (or the Search field in the sidebar header) opens a popup at the top of the window, 680 px wide,
 in the theme's opaque `popover` color. `⌘K` again closes it.
 
 - **Tabs.** All, Notes, Agents, Commands. With text typed, All shows the best match as the

@@ -1,4 +1,4 @@
-// The sidebar brand block: app icon before the name, none on the rail, and its assets ship.
+// The sidebar brand block (Q8): no logo and no name, the Search field and the toggle; the dot texture ships, the logo file does not.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -19,12 +19,12 @@ beforeEach(() => {
 const render = () => new Chrome().render({});
 const nameIndex = (all) => all.findIndex((n) => n.kids.includes("Herdsidian"));
 
-test("the expanded header shows the icon image before the name", () => {
+test("the expanded header has no logo and no name: the lights inset, the Search field, then the toggle", () => {
   const all = walk(render());
-  const icon = all.findIndex((n) => n.kind === "image" && n.arg === ICON);
-  assert.ok(icon >= 0, "icon image");
-  assert.ok(nameIndex(all) > icon, "name comes after the icon");
-  assert.equal(all.some((n) => n.kind === "svg" && n.arg === ICON), false, "never tinted through svg()");
+  assert.equal(all.some((n) => n.kind === "image" || (n.kind === "svg" && n.arg === ICON)), false, "no logo");
+  assert.equal(nameIndex(all), -1, "no name");
+  const order = all.map((n) => n.nodeId).filter((id) => id === "sidebar-search" || id === "sidebar-toggle");
+  assert.deepEqual(order, ["sidebar-search", "sidebar-toggle"]);
 });
 
 test("the rail shows no icon", () => {
@@ -34,7 +34,7 @@ test("the rail shows no icon", () => {
   assert.equal(nameIndex(all), -1);
 });
 
-test("the mod ships the icon and the header dots", () => {
-  assert.ok(existsSync(`${mod}herdsidian.svg`));
+test("the mod ships the header dots and no longer the logo file", () => {
+  assert.equal(existsSync(`${mod}herdsidian.svg`), false, "the logo is not drawn any more, so it is not shipped");
   assert.ok(existsSync(`${mod}header-dots.svg`));
 });

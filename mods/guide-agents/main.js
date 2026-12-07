@@ -40,6 +40,7 @@ const SORTS = [
   { id: "grouped", label: "Grouped by space", icon: "layers" },
 ];
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
+const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const NEXT_BLOCKED = "guide-agents.next-blocked";
 
 // The pill's words: "Needs you" for one blocked agent, "Needs you · N" for several.
@@ -512,18 +513,42 @@ export default class Agents extends View {
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
       else groups.push({ id, label: a.space_name || "", headed: !byPriority, members: [a] });
     }
-    // An agent with no known status stays in the Idle section of the Priority view; elsewhere it has its own run.
-    const railRank = (g) => (g.headed ? rankOf : (a) => rankOf(a) || RANK.idle);
+    // In a headed group an agent with no known status has its own run; in the Priority view it stays in the Idle section.
     // One run of neighbours with one rank: a 2 px rail in the rank's status color, then its rows (sub-agent rows too).
     const railBox = (r) => h_flex()
       .flex_none()
       .child(div().w(2).flex_none().self_stretch().rounded_full().mr(4).bg(statusColor(t, RANK_STATUS[r.rank], "sidebar").color))
       .child(v_flex().flex_1().min_w(0).children(r.members.flatMap(withKids)));
     // The rail has no rails: a group is its rows, 8 px from the next group.
+    // A Priority section's rail is a button: 6 px to hit, the 2 px bar widens to 4 px on hover. It folds the section
+    // to one line (`open-sec-N`, "<status> · <count> ▸") that opens it; the fold is in `this.folded` like a group's.
+    const sectionBox = (g, gi) => {
+      const rank = Number(g.id.slice(4));
+      const name = SECTION[rank];
+      const folded = this.folded.has(g.id);
+      const toggle = (_e, cx) => {
+        cx.stop_propagation();
+        this.toggleFold(g.id);
+        cx.notify();
+      };
+      const color = statusColor(t, RANK_STATUS[rank], "sidebar").color;
+      const rail = div().id(`rail-sec-${rank}`).w(6).flex_none().self_stretch().flex().justify_center().mr(2).cursor_pointer()
+        .hover((s) => s.bg(tk.pill))
+        .tooltip(`${folded ? "Open" : "Fold"} ${name}`).accessibility_label(`${folded ? "Open" : "Fold"} ${name}`).on_click(toggle)
+        .child(div().w(2).self_stretch().rounded_full().bg(color).hover((s) => s.w(4)));
+      const body = folded
+        ? h_flex().id(`open-sec-${rank}`).flex_1().min_w(0).h(26).px(8).gap(6).items_center().rounded(RADIUS.card).text_size(11).font_medium().text_color(t.muted)
+          .cursor_pointer().hover((s) => s.bg(tk.pill).text_color(t.foreground)).on_click(toggle)
+          .child(div().truncate().child(`${name} · ${g.members.length}`))
+          .child(div().flex_1())
+          .child("▸")
+        : v_flex().flex_1().min_w(0).children(g.members.flatMap(withKids));
+      return h_flex().flex_none().when(gi > 0, (el) => el.mt(8)).child(rail).child(body);
+    };
     const groupRows = (g, gi) => {
       if (collapsed) return [v_flex().flex_none().when(gi > 0, (el) => el.mt(8)).children(g.members.flatMap(withKids))];
-      if (!g.headed) return railRuns(g.members, railRank(g)).map((r) => (gi > 0 ? railBox(r).mt(8) : railBox(r)));
-      return [header(g), ...(this.folded.has(g.id) ? [] : railRuns(g.members, railRank(g)).map(railBox))];
+      if (!g.headed) return [sectionBox(g, gi)];
+      return [header(g), ...(this.folded.has(g.id) ? [] : railRuns(g.members, rankOf).map(railBox))];
     };
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.

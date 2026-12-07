@@ -17,23 +17,19 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 13],
 `terminal_padding` [10, 6]. The layout has no `status` block.
 
 1. **Sidebar**, 248 px (min 44, max 480, not resizable): a 40 px `brand`
-   block (`herdsidian-chrome`, `window_drag`), a 38 px `sidebar-search` row
-   (the Search row, below), `guide-spaces` and
+   block (`herdsidian-chrome`, `window_drag`; there is no `sidebar-search` block), `guide-spaces` and
    `guide-agents` stacked with weights 1 and 2 (min 90 each), and a 44 px
    `sidebar-footer` block (`herdsidian-status` with `props: { footer: true }`).
    `herdsidian-chrome` is a clone of Herdr's `workspace-chrome`. The header
-   shows the app icon (18 px, `image()`, gap 7, then the name "Herdsidian" in
-   13 px medium `muted`), and the hide-sidebar button (28 px), right-aligned
-   over a neutral top sheen and the dot texture (see Header dots). The icon is
-   `herdsidian.svg`: a hexagon of grey glass facets whose lower-right facet is
-   split off by a thin dark crack (`#16181b`), inside the outline. It is always
-   grey (full color, never tinted) and the collapsed rail does not show it. On
-   macOS the header leaves 84 px on the left for the traffic
-   lights.
-   - Search row (`sidebar-search`, 38 px): a 30 px high button, radius 8, `pill` fill, the
-     search icon, "Search" and the bound key (`keyHint`, `⌘K` by default) when Key hints is
-     Always. A click opens the palette (item 4). On the rail it is one search icon button
-     with the tooltip "Search".
+   holds, over a neutral top sheen and the dot texture (see Header dots), the inset for the
+   traffic lights (84 px on macOS, 14 px elsewhere, 0 on the rail), the Search field
+   (`sidebar-search`, 26 px high, radius `RADIUS.card`, `pill` fill, 14 px search icon, "Search"
+   in 12.5 px `muted`, and the bound key (`keyHint`, `⌘K` by default) when Key hints is Always;
+   a click opens the palette, item 4; a press does not drag the window) and the sidebar toggle
+   (`sidebar-toggle`, 28 px). The logo and the name are gone. On the rail the header is the
+   toggle alone (on macOS the lights fill it and the Agents list's » unfolds the rail) and Search
+   is a 28 px icon button at the top of the Spaces rail (`guide-spaces`, tooltip "Search" with its
+   key). A `sidebar-search` block left by a pre-release 1.13 build draws nothing.
    - Footer (one 44 px row, `herdsidian-status` with `footer: true`): the machine icon and
      name (truncates), the Usage pill, then two 28 px icon buttons, Add machine and
      Settings (the `accent` dot shows when an update is ready). The pill shows a ring and the
@@ -62,8 +58,11 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 13],
    - Agents header: "Agents · N" (N = the agents the list shows, archived and sub-agents not
      counted) + `⌥⌘ 1–9 · ⌘[ ⌘]`, and the "Needs you" pill (see "Needs you" below) when an
      agent is blocked, also while the section is folded. In Priority the Needs you, Done, Working
-     and Idle sections have no title and no fold: their rows share a 2 px rail in the status color
-     (pushed to 3:1 on the surface), 8 px between sections. Pinned, Grouped by space and Archived
+     and Idle sections have no title row: their rows share a 2 px rail in the status color
+     (pushed to 3:1 on the surface), 8 px between sections. The rail is a fold button
+     (`rail-sec-N`, 6 px to hit, widens to 4 px on hover, tooltip and label "Fold <status>", or "Open <status>" when the section is folded); a folded section
+     is one line "<status> · <count> ▸" (`open-sec-N`) that opens it. The fold is in the same store
+     as the Pinned and space groups. Pinned, Grouped by space and Archived
      keep their titles. Each of the first 9 agent
      rows shows `⌥⌘N` in 11 px `muted` text, under the status pill or the
      duration.
@@ -139,7 +138,7 @@ Root row: `titlebar: "none"`, macOS `traffic_lights` at [16, 13],
      shells show no bar. A working pane has no status mark: the bar says it.
    - Status marks: one shape per status, drawn by `statusMark(t, status, size, surface, mod)` in
      `lib/ui.js` everywhere an agent or tab status shows: working is an open arc (it turns with
-     `spin(900)`, except in the tabs), blocked is a filled triangle with a "!" in a second layer,
+     `spin(900)`, the tabs too), blocked is a filled triangle with a "!" in a second layer,
      done is a check, idle is a pause and unknown is a short dash. No status is a round dot.
      The color is pushed per surface to 3:1 (the "!" layer is black or white, 4.5:1 on the
      triangle). Dots that are not a status (unsaved, "N changed", update, machine connection)
@@ -381,8 +380,8 @@ Look (layout root):
 - `⌥⌘N` focuses the N-th agent of the list as shown (pinned first, then the
   sort order). Numbers follow the whole list, so folding a group hides rows
   but keeps the numbering.
-- `⌘K` opens the Herdsidian palette (`mod.open:herdsidian`), the same as the Search row
-  of the sidebar (`sidebar-search` in `herdsidian-chrome`, which runs `mod.open` on `herdsidian`; the toolbar has no Search). `⌘K` again closes it. The shipped `picker` stays on the person's own key.
+- `⌘K` opens the Herdsidian palette (`mod.open:herdsidian`), the same as the Search field
+  of the sidebar (the `sidebar-search` field in the `herdsidian-chrome` brand row, which runs `mod.open` on `herdsidian`; on the rail the Spaces rail button; the toolbar has no Search). `⌘K` again closes it. The shipped `picker` stays on the person's own key.
 - The palette:
   - Target: the agent focused when the palette opened (`pickAgent`: the focused agent,
     else the remembered agent of the shown space). It is fixed at open. Moving over
@@ -661,7 +660,7 @@ Look (layout root):
 - `lib/ui.js`: `icon(p, size, color)`, a program's icon (a tinted SVG in
   `color`, else the picture as is; null without one), used by `guide-agents`,
   `herdsidian`, `herdsidian-pane`, `herdsidian-status` and `herdsidian-tabs`. `statusMark(t, status, size, surface, mod, { spin = true })`, the
-  status shape (arc, triangle, check, pause, dash; the tabs pass `spin: false`), used by `herdsidian`
+  status shape (arc, triangle, check, pause, dash; the working arc turns everywhere, the tabs too), used by `herdsidian`
   (palette), `guide-agents`, `guide-spaces`, `herdsidian-tabs`, `herdsidian-pane`,
   `herdsidian-status` and `herdsidian-toast`. And `glow(k)`, the top sheen of the sidebar brand
   (`herdsidian-chrome`). It paints the full size of its block with
@@ -684,7 +683,7 @@ Look (layout root):
   Node tests do not import it.
 - `lib/keys.js`: `formatChord(keys)` and `keyHint(bindings, action, layoutName)`, the
   key hints read from `keys()` (the `layout:<name>` section first, then `global`).
-  Used by `herdsidian` (palette), `herdsidian-chrome` (the Search row), `guide-agents`
+  Used by `herdsidian` (palette), `herdsidian-chrome` (the Search field), `guide-spaces` (the rail button), `guide-agents`
   and `herdsidian-tabs`, which shows the bound key
   beside each tab, New, Files and Changes, and in the Notes tooltip; no key, no hint.
   Also `SETTING_DEFAULTS` and `readSettings(raw)`, the defaults and validation of the
@@ -734,7 +733,7 @@ Look (layout root):
 
 - The overlay: `mods/herdsidian/mod.json` has the `overlay` block, and `keys.json` binds
   `cmd-k` to `mod.open:herdsidian` in `layout:herdsidian`. `herdsidian-chrome` runs
-  `mod.open {name: "herdsidian"}` from its Search row. `npm run lint` checks that every
+  `mod.open {name: "herdsidian"}` from its Search field (`guide-spaces` does the same from the rail button). `npm run lint` checks that every
   `mod.open:<name>` in `keys.json` names a mod in `mods/` or one shipped with Herdr
   (`picker` is on that list).
 

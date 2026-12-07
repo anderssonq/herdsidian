@@ -215,3 +215,53 @@ test("S4: the active rail row is drawn on t.raised, so its mark uses the raised 
   assert.equal(tint(m.row("a"), "blocked"), want("blocked", "raised"), "active row: raised");
   assert.equal(tint(m.row("b"), "blocked"), want("blocked", "sidebar"), "other row: sidebar");
 });
+
+// F2 (owner default r1): the Search button of the rail lives at the top of the Spaces rail list.
+
+const BOUND = [{ section: "global", action: "mod.open:herdsidian", keys: "cmd-k" }];
+
+test("F2: the Spaces rail has a 28 px Search icon button at the top of the list", () => {
+  state.layout = RAIL; state.keys = BOUND;
+  SPACES = [space("a"), space("b")];
+  const tree = mount().tree();
+  const button = byId(tree, "spaces-rail-search");
+  assert.ok(button, "spaces-rail-search is drawn");
+  assert.ok(call(button, "size")?.[0] === 28 || (call(button, "w")?.[0] === 28 && call(button, "h")?.[0] === 28), "28 px");
+  assert.ok(walk(button).some((n) => n.kind === "svg" && n.arg === "mods/workspace-chrome/search.svg"), "the search icon");
+  assert.ok(!texts(button).includes("Search"), "icon only");
+  const all = walk(tree);
+  assert.ok(all.indexOf(button) < all.indexOf(byId(tree, "space-a")), "above the first row");
+});
+
+test("F2: the rail Search button is fixed above the scrolling list, so it stays visible with many spaces", () => {
+  state.layout = RAIL; state.keys = BOUND;
+  SPACES = Array.from({ length: 30 }, (_, i) => space(`s${i}`));
+  const tree = mount().tree();
+  const button = byId(tree, "spaces-rail-search");
+  assert.ok(button, "spaces-rail-search is drawn");
+  const scroller = walk(tree).find((n) => call(n, "overflow_y_scrollbar"));
+  assert.ok(scroller, "the rail list scrolls");
+  assert.ok(!walk(scroller).includes(button), "the button is not inside the scrolling list");
+  const all = walk(tree);
+  assert.ok(all.indexOf(button) < all.indexOf(scroller), "above it");
+});
+
+test("F2: the rail button's tooltip is Search plus the key unless Key hints is Off; a click runs the palette", () => {
+  state.layout = RAIL; state.keys = BOUND;
+  SPACES = [space("a")];
+  for (const mode of ["always", "modifier"]) {
+    state.shared["herdsidian.settings"] = { keyHints: mode };
+    assert.match(String(call(byId(mount().tree(), "spaces-rail-search"), "tooltip")?.[0]), /^Search\s+(·\s*)?⌘K$/, mode);
+  }
+  state.shared["herdsidian.settings"] = { keyHints: "off" };
+  assert.deepEqual(call(byId(mount().tree(), "spaces-rail-search"), "tooltip"), ["Search"]);
+  const button = byId(mount().tree(), "spaces-rail-search");
+  button.onClick({}, { stop_propagation() {} });
+  assert.deepEqual(state.runs, [["mod.open", { name: "herdsidian" }]]);
+});
+
+test("F2: the wide Spaces list has no Search button", () => {
+  state.keys = BOUND;
+  SPACES = [space("a")];
+  assert.equal(byId(mount().tree(), "spaces-rail-search"), null);
+});

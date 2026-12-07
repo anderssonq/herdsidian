@@ -8,7 +8,6 @@ import { migrateLayout, isOldShape } from "../lib/layout-migrate.js";
 
 const FIXTURE = readFileSync(new URL("./fixtures/layout-1.12.0.json", import.meta.url), "utf8");
 const SHIPPED = new URL("../layouts/herdsidian.json", import.meta.url);
-const SEARCH = { id: "sidebar-search", type: "block", content: { mod: "herdsidian-chrome", props: { search: true } }, size: { px: 38 } };
 
 const text = (tree) => JSON.stringify(tree, null, 2) + "\n";
 const old = () => JSON.parse(FIXTURE);
@@ -25,7 +24,8 @@ function find(node, id, parent = null) {
 }
 const node = (tree, id) => find(tree, id)?.node;
 
-// The spec's field list (U1, P1, L4, L2), applied to a copy of a 1.12 tree.
+// The spec's field list (U1, L4, L2), applied to a copy of a 1.12 tree. Search lives in the brand row (Q8): no
+// node is added.
 function migrated(tree) {
   const next = structuredClone(tree);
   const status = find(next, "status");
@@ -37,10 +37,6 @@ function migrated(tree) {
   footer.content.mod = "herdsidian-status";
   node(next, "work-body").padding = [2, 4];
   if (Object.hasOwn(next, "traffic_lights")) next.traffic_lights = [16, 13];
-  if (!node(next, "sidebar-search")) {
-    const brand = find(next, "brand");
-    brand.parent.children.splice(brand.parent.children.indexOf(brand.node) + 1, 0, structuredClone(SEARCH));
-  }
   return next;
 }
 
@@ -110,7 +106,7 @@ function personEdited() {
   return tree;
 }
 
-test("the 1.12 file gives the 1.13 tree: status gone, 40/38/44 px, footer on herdsidian-status, padding [2, 4], lights [16, 13], Search after brand", () => {
+test("the 1.12 file gives the 1.13 tree: status gone, 40/38/44 px, footer on herdsidian-status, padding [2, 4], lights [16, 13], no node added", () => {
   const out = migrateLayout(FIXTURE);
   assert.equal(out.changed, true);
   assert.deepEqual(JSON.parse(out.text), migrated(old()));
@@ -128,12 +124,6 @@ test("only the planned paths change, and nothing else", () => {
     "#root.traffic_lights",
     "#sidebar-footer.content.mod",
     "#sidebar-footer.size.px",
-    "#sidebar-search.content.mod",
-    "#sidebar-search.content.props.search",
-    "#sidebar-search.id",
-    "#sidebar-search.size.px",
-    "#sidebar-search.type",
-    "#sidebar.children",
     "#status.content.mod",
     "#status.id",
     "#status.size.px",
@@ -143,10 +133,19 @@ test("only the planned paths change, and nothing else", () => {
     "#work.children",
   ]);
   const after = JSON.parse(out.text);
-  assert.deepEqual(node(after, "sidebar").children.map((c) => c.id), ["brand", "sidebar-search", "sidebar-lists", "sidebar-footer"]);
+  assert.deepEqual(node(after, "sidebar").children.map((c) => c.id), ["brand", "sidebar-lists", "sidebar-footer"]);
   assert.deepEqual(node(after, "work").children.map((c) => c.id), ["tabs", "work-body"]);
-  assert.deepEqual(node(after, "sidebar-search"), SEARCH);
   assert.deepEqual(node(after, "sidebar-footer").content, { mod: "herdsidian-status", props: { footer: true } });
+});
+
+test("migrating the 1.12 file never adds a sidebar-search node (Q8: Search is in the brand row)", () => {
+  const ids = [];
+  const collect = (n) => { if (n?.id !== undefined) ids.push(n.id); for (const c of n?.children ?? []) collect(c); };
+  for (const tree of [old(), glassOff(), personEdited()]) {
+    ids.length = 0;
+    collect(JSON.parse(migrateLayout(text(tree)).text));
+    assert.equal(ids.includes("sidebar-search"), false);
+  }
 });
 
 test("the shipped layouts/herdsidian.json is the migration of the 1.12 file, byte for byte (P2)", () => {
@@ -239,7 +238,7 @@ test("traffic_lights is set only when the file has the key", () => {
   assert.deepEqual(after, migrated(before));
 });
 
-test("a sidebar-search node already in the file is kept as it is and not added twice", () => {
+test("a sidebar-search node a person added is kept as it is, in place, and the file still migrates", () => {
   const before = old();
   const own = { id: "sidebar-search", type: "block", content: { mod: "my-search" }, size: { px: 50 } };
   node(before, "sidebar").children.push(own);
