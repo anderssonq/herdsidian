@@ -138,14 +138,15 @@ export function candidates(index, folder, noteDir, target) {
 
 // What the disk step found, judged against the vault's real path. Outside stops there, so the same inputs
 // always give the same answer (AC6, AC8).
-export function classify(rootReal, found, limits = LIMITS) {
+// { hidden: false } skips only the hidden-segment rule, for a path the caller already chose (Changes).
+export function classify(rootReal, found, limits = LIMITS, { hidden = true } = {}) {
   const root = typeof rootReal === "string" ? rootReal.replace(/\/+$/, "") : "";
   if (!root || !found || typeof found.real !== "string") return { status: "missing" };
   const { real } = found;
   if (!real.startsWith(`${root}/`)) return { status: "outside" };
   const parts = real.slice(root.length + 1).split("/");
   if (parts.some((part) => !part || part === "." || part === "..")) return { status: "outside" };
-  if (isHiddenPath(parts.join("/"))) return { status: "missing" };
+  if (hidden && isHiddenPath(parts.join("/"))) return { status: "missing" };
   if (!found.regular) return { status: "bad" };
   const { size, mtime } = found;
   if (typeof size !== "number" || !Number.isFinite(size) || size < 0) return { status: "bad" };
@@ -177,6 +178,18 @@ export function cacheName(real, size, mtime) {
   const ext = leafOf(real).match(/\.([^.]+)$/)?.[1].toLowerCase();
   if (!ext || !IMAGE_EXT.includes(ext)) return null;
   return `hs-${hash64(`${real}\0${size}\0${mtime}`)}.${ext}`;
+}
+
+// A git object id: SHA-1 (40) or SHA-256 (64), lower case.
+export const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// The cache name of a git blob: its content is its id, so the name never goes stale. null for a bad id or a path
+// that is not an image type.
+export function blobCacheName(oid, path) {
+  if (typeof oid !== "string" || !OID.test(oid) || typeof path !== "string") return null;
+  const ext = leafOf(path).match(/\.([^.]+)$/)?.[1].toLowerCase();
+  if (!ext || !IMAGE_EXT.includes(ext)) return null;
+  return `hs-${oid.slice(0, 16)}.${ext}`;
 }
 
 export const isCacheName = (name) => typeof name === "string" && (CACHE_FILE.test(name) || CACHE_PART.test(name));

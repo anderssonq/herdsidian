@@ -4,7 +4,7 @@
 // the folder shown changes by a pick. Spec: .spec/herdsidian-worktree-picker-specification.md.
 import { exec, notify, readTextFile, window } from "herdr";
 import { location } from "./files-view.js";
-import { statusArgs, diffArgs, parseStatus, parseNumstat, sumStats, firstLine } from "./changes.js";
+import { statusArgs, diffArgs, parseStatus, parseNumstat, sumStats, firstLine, readCollapsing } from "./changes.js";
 import { dirsArgs, parseDirs } from "./git-log.js";
 import { folderOf } from "./git-model.js";
 import { listArgs, parseWorktrees, deepest } from "./worktrees.js";
@@ -30,16 +30,32 @@ const rootIn = async (path, on) => (await dirsIn(path, on))?.root ?? null;
 // `git diff` writes the index of stat-dirty files, also with no optional locks: an agent's commit there could find it locked.
 const pollDiffArgs = (root, head) => ["-c", "diff.autoRefreshIndex=false", ...diffArgs(root, head)];
 
+// A short fingerprint of a long text: its length and two cheap 32-bit hashes, so `print` stays small for a huge status.
+function fingerprint(text) {
+  let h1 = 0x9e3779b9, h2 = 0x85ebca6b;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return `${text.length}.${(h1 >>> 0).toString(16)}.${(h2 >>> 0).toString(16)}`;
+}
+
 // The state of one worktree: its git dir, the counts and `print`, which differs when HEAD, the branch, the files or the
 // counts do. The status header is left out: a fetch moves its ahead and behind.
-async function readTree({ path, head }, on) {
+async function readTree({ path, head }, on, sticky) {
   const dirs = parseDirs(await gitRead(dirsArgs(path), on));
   // A folder with no .git of its own answers for the repo around it.
   if (dirs?.root !== path) return null;
-  const status = await gitRead(statusArgs(path), on), { branch, entries } = parseStatus(status);
+  // The same rule as the Changes tab, so the count is the collapsed count there too.
+  const { read: got, sticky: keep } = await readCollapsing(async (mode) => {
+    const status = await gitRead(statusArgs(path, mode), on);
+    return { status, ...parseStatus(status) };
+  }, sticky);
+  const { status, branch, entries } = got;
   const numstat = await gitRead(pollDiffArgs(path, branch?.head !== false), on), { add, del } = sumStats(parseNumstat(numstat));
-  return { gitDir: dirs.gitDir, count: entries.length, add, del,
-    print: JSON.stringify([head, branch?.name ?? null, status.slice(status.indexOf("\0") + 1), numstat]) };
+  return { gitDir: dirs.gitDir, sticky: keep, count: entries.length, add, del,
+    print: JSON.stringify([head, branch?.name ?? null, fingerprint(status.slice(status.indexOf("\0") + 1)), fingerprint(numstat)]) };
 }
 
 // The top level of a listed worktree, asked once: git can list another spelling, a symlink to it, or for the first one its
@@ -79,6 +95,7 @@ async function usable(all, on, pin, roots, own) {
 export class WorktreesWatch {
   constructor(host) {
     this.host = host;
+    this.sticky = new Map(); // host+worktree root -> the new folders of the last collapsed read
     this.lists = new Map(); // repo (the id of its first worktree) -> its usable worktrees, as last read
     this.repos = new Map(); // the id of a folder -> { repo, root }, null: no repo
     this.roots = new Map(); // the id of a listed path -> its top level
@@ -213,7 +230,10 @@ export class WorktreesWatch {
     const first = this.shown(), order = [...trees].sort((a, b) => Number(b.path === first) - Number(a.path === first));
     const read = new Map();
     for (const tree of order.slice(0, MAX_TREES)) {
-      read.set(tree.path, await readTree(tree, on).catch(() => null));
+      const key = idOf(on, tree.path);
+      const one = await readTree(tree, on, this.sticky.get(key)).catch(() => null);
+      if (one?.sticky) this.sticky.set(key, one.sticky); else if (one) this.sticky.delete(key);
+      read.set(tree.path, one);
       if (!current()) return;
     }
     this.apply(repo, read, on);

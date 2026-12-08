@@ -6,15 +6,13 @@
 
 import { dirOf } from "./notes.js";
 import { FILE_SCHEME } from "./note-images.js";
-import { LIMITS, MAX_PIXELS, cacheName, candidates, classify, isExecutableName, svgSafe } from "./image-resolve.js";
-import { imageSize, svgSize } from "./image-size.js";
+import { LIMITS, cacheName, candidates, classify, isExecutableName } from "./image-resolve.js";
+import { SVG_MAX, isSvgName, naturalOf } from "./image-check.js";
 import { CACHE_REL, cachedText, cleanCache, ensure, locate, openChecked, openFile, revealFile, vaultIndex } from "./image-io.js";
 import { imageMenu } from "./text-menu.js";
 
 const realIo = { vaultIndex, locate, ensure, cleanCache, cachedText, openFile, revealFile, openChecked };
 const AT_ONCE = 4;
-// An SVG is read as text to be checked, so a large one is refused (plan Decision 6, D6).
-const SVG_MAX = 1024 * 1024;
 // Every scheme of ours, in any case: a link of this form that is not exactly ours opens nothing.
 const OURS = /^hs(?:file|img)[-:]/i;
 const COUNT = /^\d+$/;
@@ -27,7 +25,6 @@ function nonce() {
   return Date.now().toString(36) + random.slice(0, 12);
 }
 
-const isSvg = (name) => /\.svg$/i.test(name);
 const tokenKey = (token) => [token.vault, token.note, token.rev, token.epoch].join("\n");
 // An image drawn as a box or a row; a table image is only a link in its cell.
 const isDrawn = (embed) => embed.kind === "image" && !embed.inTable;
@@ -287,7 +284,7 @@ export class NoteImages {
     if (status === "large") return set({ status, real, size });
     if (status !== "ok") return set({ status });
     const name = cacheName(real, size, mtime);
-    if (!name || (isSvg(name) && size > SVG_MAX)) return set({ status: "bad", real });
+    if (!name || (isSvgName(name) && size > SVG_MAX)) return set({ status: "bad", real });
     await this.startClean(name);
     const copy = await this.copy({ rootReal: found.rootReal, real, size, mtime, name });
     if (!this.current(token)) return;
@@ -316,16 +313,8 @@ export class NoteImages {
   }
 
   // The natural size from the header; an SVG from its checked text. false: not an image that may be shown.
-  async natural(hex, name) {
-    const size = imageSize(hex);
-    if (size) {
-      if (size.w * size.h > MAX_PIXELS) return false;
-      return size.w && size.h ? { w: size.w, h: size.h } : null;
-    }
-    if (!isSvg(name)) return false;
-    const text = await this.io.cachedText(name);
-    if (typeof text !== "string" || text.length > SVG_MAX || !svgSafe(text)) return false;
-    return svgSize(text);
+  natural(hex, name) {
+    return naturalOf(hex, name, (file) => this.io.cachedText(file));
   }
 
   indexFor(vault) {

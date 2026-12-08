@@ -7,7 +7,7 @@ export const CHAR_W = 7.68; // the advance of one monospace character at CODE_SI
 export { MAX_LINES } from "./changes.js";
 export const NUM_PAD = 8; // the number column is digits of CHAR_W plus this
 export const SIGN_W = 16;
-const SPLIT_MIN = 520;
+export const SPLIT_MIN = 520;
 const WRAP_PAD = 8; // room at the right of a code cell, under the vertical scrollbar
 const WORD_LIMIT = 0.7;
 

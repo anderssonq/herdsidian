@@ -10,6 +10,8 @@ import { RADIUS, CLEAR, textSelectTokens, tokens } from "./tokens.js";
 import { iconButton } from "./icon-button.js";
 import { ROW_H, CODE_SIZE, MAX_LINES, SIGN_W, cellCols, gutter, splitPath, numWidth } from "./diff.js";
 import { diffMenu } from "./text-menu.js";
+import { imageBody } from "./changes-image-view.js";
+import { imageModel } from "./changes-images.js";
 import { EDGE_PX, STEP_MS, STRIP_PX, colAt, lineCell, rowPart, selectedLines, selectionMenu, selectionText, touched } from "./diff-select.js";
 
 const MINUS = "−";
@@ -311,7 +313,7 @@ export function paneParts(t, pane, open, reading, lines) {
   const body = reading ? { loading: true } : open.body.hunks ? { rows: pane.rowsOf(open, mode), more: open.body.more } : open.body;
   const font = settings()?.font_family, head = open.file.from ? 1 : 0, range = body.rows ? pane.select.range() : null;
   return {
-    m: { mode, note, body, range: touched(body.rows, range) ? range : null, height: pane.code?.height ?? null, wellOn: t.background === CLEAR,
+    m: { mode, note, body, width: pane.width ?? null, range: touched(body.rows, range) ? range : null, height: pane.code?.height ?? null, wellOn: t.background === CLEAR,
       font: typeof font === "string" && font ? font : undefined },
     on: {
       ...(body.rows ? { select: selectOn(pane, mode, head, head + body.rows.length + (body.more ? 1 : 0), lines) } : {}),
@@ -336,6 +338,7 @@ export function paneParts(t, pane, open, reading, lines) {
 //   hideBack / hideTabs (optional): true leaves out the back button / the file tabs (the Changes tab in two columns)
 //   noteText (optional): the text of the narrow note (default "Split needs a sidebar of 520 px or more: shown unified.")
 //   body: { rows, more } (rows from unifiedRows or splitRows; `more` is the real line count when capped) or { notice } or { loading: true }
+//   or { image } (changes-images.js; drawn by changes-image-view.js with `width`, the diff's width in logical px or null)
 //   range (optional): the selection, { from: { row, col }, to: { row, col }, side } (rows of body.rows)
 //   height: the code area's height in css px, or null · handles: { focus, tabs, lines } made in init, or undefined
 // `on`, each with the gpui `cx` last: back(cx) · openFiles(cx) · prev(cx) · next(cx) · pick(path, cx) · toggle(mode, cx)
@@ -353,6 +356,7 @@ export function diffView(t, dk, m, on) {
     .when(Boolean(m.between), (el) => el.child(m.between))
     .when(!m.hideTabs, (el) => el.child(tabs(t, dk, m, on)))
     .when(Boolean(m.note), (el) => el.child(div().id("diff-note").flex_none().px(10).pb(4).text_size(11).text_color(t.muted).child(m.noteText ?? "Split needs a sidebar of 520 px or more: shown unified.")))
-    .when(Boolean(m.body.notice && m.file.from), (el) => el.child(banner(dk, renamed(m.file), null)))
-    .child(m.body.loading ? loading(t) : m.body.notice ? notice(t, m.body.notice) : code(t, k, dk, m, on));
+    .when(Boolean((m.body.notice || m.body.image) && m.file.from), (el) => el.child(banner(dk, renamed(m.file), null)))
+    .child(m.body.loading ? loading(t) : m.body.notice ? notice(t, m.body.notice)
+      : m.body.image ? imageBody(t, k, imageModel(m.body.image, m.width)) : code(t, k, dk, m, on));
 }

@@ -118,7 +118,7 @@ test("the git commands read the repo root and write nothing under .git", () => {
     assert.deepEqual(args.slice(args.indexOf("-C"), args.indexOf("-C") + 2), ["-C", "/w/repo"]);
     assert.ok(args.includes("-z"));
   }
-  assert.ok(status.includes("status") && status.includes("--porcelain=v1"));
+  assert.ok(status.includes("status") && status.includes("--porcelain=v1") && status.includes("--untracked-files=all"));
   assert.ok(diff.includes("diff") && diff.includes("HEAD") && diff.includes("--numstat"));
   assert.ok(!bare.includes("HEAD") && bare.includes("--numstat"));
 });
@@ -142,17 +142,19 @@ test("AC-V1.4: the count equals the porcelain entries of a real repo", () => {
     writeFileSync(join(dir, "bin.dat"), Buffer.from([0, 9, 9, 9, 0, 0]));
     write(dir, "fresh.txt", "new\n");
     write(dir, "newdir/inner.txt", "inside\n");
+    write(dir, "newdir/deep/more.txt", "deeper\n");
     write(dir, "ñandú.txt", "unicode\n");
 
     const { branch, entries } = parseStatus(git(statusArgs(dir)));
-    const lines = gitIn(dir, "status", "--porcelain=v1").split("\n").filter(Boolean);
-    assert.equal(lines.length, 8);
+    // Each file of a new folder is its own entry, at every level, as an IDE lists it.
+    const lines = gitIn(dir, "status", "--porcelain=v1", "--untracked-files=all").split("\n").filter(Boolean);
+    assert.equal(lines.length, 9);
     assert.equal(entries.length, lines.length);
     assert.deepEqual(branch, { name: "main", head: true });
 
     const stats = parseNumstat(git(diffArgs(dir, true)));
     const rows = new Map(mergeRows(entries, stats).map((r) => [r.path, r]));
-    assert.equal(rows.size, 8);
+    assert.equal(rows.size, 9);
     assert.deepEqual([rows.get("a.txt").add, rows.get("a.txt").del], [2, 1]);
     assert.deepEqual([rows.get("b.txt").add, rows.get("b.txt").del], [1, 0]);
     assert.deepEqual([rows.get("c.txt").status, rows.get("c.txt").add, rows.get("c.txt").del], ["deleted", 0, 1]);
@@ -162,7 +164,9 @@ test("AC-V1.4: the count equals the porcelain entries of a real repo", () => {
     assert.equal(renamed.from, "old name.txt");
     assert.deepEqual([renamed.add, renamed.del], [0, 0]);
     assert.equal(rows.get("fresh.txt").status, "untracked");
-    assert.equal(rows.get("newdir/").status, "untracked");
+    assert.equal(rows.get("newdir/inner.txt").status, "untracked");
+    assert.equal(rows.get("newdir/deep/more.txt").status, "untracked");
+    assert.equal(rows.has("newdir/"), false);
     assert.equal(rows.get("ñandú.txt").status, "untracked");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

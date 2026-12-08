@@ -1,16 +1,22 @@
 // The host side of note images (plan Decisions 3 to 5): find the real file, copy it into the cache, clean the
 // cache. Every path is an exec argument, never script text. The one delete is the fixed /bin/rm call in removeIn,
 // on a cache name directly in the real cache folder: rm removes a link as a link and refuses a folder (ADR-0016).
-// deps is for tests; no function throws.
+// The Changes tab adds the HEAD side (ensureBlob: git writes a blob into the same cache) and the holders that
+// keep what any tab shows (ADR-0023). deps is for tests; no function throws.
 
 import { exec, readTextFile, appHome, window } from "herdr";
 import { snapshotFiles } from "./vault-io.js";
 import { indexFiles } from "./refs.js";
-import { attachmentFolder, cleanupPlan, isCacheName, isExecutableName, CACHE_FILE, CACHE_PART, LIMITS } from "./image-resolve.js";
+import { attachmentFolder, cleanupPlan, isCacheName, isExecutableName, CACHE_FILE, CACHE_PART, LIMITS, OID } from "./image-resolve.js";
 
 export const CACHE_REL = "herdsidian-cache/images";
 
 const real = { exec, readTextFile, appHome, get platform() { return window()?.platform; } };
+
+// Size and mtime in seconds: BSD stat first, then GNU (as noteTime does).
+const INFO_FN = "info() { stat -f '%z %m' -- \"$1\" 2>/dev/null || stat -c '%s %Y' -- \"$1\" 2>/dev/null; }";
+// The first $nb bytes of $dst as hex.
+const HEX_FN = "hex() { head -c \"$nb\" -- \"$dst\" 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'; }";
 
 // The real path of an existing entry, every link followed (at most 40 hops). A path ending in a newline is cut
 // by $(...), so it never equals itself and fails the checks that use it.
@@ -26,8 +32,7 @@ const REAL_FN = [
   '  d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P) || return 1',
   "  printf '%s/%s' \"${d%/}\" \"$(basename -- \"$p\")\"",
   "}",
-  // Size and mtime in seconds: BSD stat first, then GNU (as noteTime does).
-  "info() { stat -f '%z %m' -- \"$1\" 2>/dev/null || stat -c '%s %Y' -- \"$1\" 2>/dev/null; }",
+  INFO_FN,
 ];
 
 // $1 = vault; $2... = candidates. For the first that exists (a broken link does not): rootReal, real, size,
@@ -86,7 +91,7 @@ const LIST_SCRIPT = [
 const ENSURE_SCRIPT = [
   ...REAL_FN,
   'nb=$7',
-  "hex() { head -c \"$nb\" -- \"$dst\" 2>/dev/null | od -An -v -tx1 | tr -d ' \\n'; }",
+  HEX_FN,
   ...CACHE_DIR,
   'mkdir -p -- "$d" 2>/dev/null || exit 2',
   ...CACHE_SAME,
@@ -124,6 +129,54 @@ const ENSURE_SCRIPT = [
   "printf 'copied\\0%s\\0' \"$(hex)\"",
 ].join("\n");
 
+// $1 = app home, $2 = repo root, $3 = blob id, $4 = cache name, $5 = header bytes, $6 = max bytes.
+// Prints the real cache folder, then hit|copied, the header as hex and the size, each ended by NUL. Exit 2: the
+// cache folder or the destination is not safe; 3: $3 is not a blob of the repo; 4: the copy failed; 6: the blob
+// is over $6. Nothing is made before the type and size checks pass. A hit is proven by the content: git
+// hash-object (never -w, never a filter) of the cache file equals $3. After the temp file is made its name is
+// printed, so the caller can remove it on a failure. GIT_NO_LAZY_FETCH: a partial clone never fetches.
+const BLOB_SCRIPT = [
+  "export GIT_NO_LAZY_FETCH=1",
+  // git -C must read the repo at $2, not one named by the caller's environment.
+  "unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE",
+  INFO_FN,
+  'nb=$5',
+  HEX_FN,
+  "case $3 in ''|*[!0-9a-f]*) exit 3 ;; esac",
+  "case $6 in ''|*[!0-9]*) exit 6 ;; esac",
+  '[ "$(git -C "$2" cat-file -t "$3" 2>/dev/null)" = blob ] || exit 3',
+  'n=$(git -C "$2" cat-file -s "$3" 2>/dev/null) || exit 3',
+  "case $n in ''|*[!0-9]*) exit 3 ;; esac",
+  '[ "$n" -gt "$6" ] && exit 6',
+  ...CACHE_DIR,
+  'mkdir -p -- "$d" 2>/dev/null || exit 2',
+  ...CACHE_SAME,
+  'dst=$d/$4',
+  '[ -L "$dst" ] && exit 2',
+  'if [ -e "$dst" ]; then',
+  '  [ -f "$dst" ] || exit 2',
+  '  if [ "$(git -C "$2" hash-object --no-filters -- "$dst" 2>/dev/null)" = "$3" ]; then',
+  '    touch -h -- "$dst" 2>/dev/null || exit 2',
+  "    printf 'hit\\0%s\\0%s\\0' \"$(hex)\" \"$n\"",
+  "    exit 0",
+  "  fi",
+  "fi",
+  // mktemp fills only trailing X's on macOS: take a free name, then make it exclusively (noclobber).
+  't=$(mktemp -u "$d/hs-XXXXXXXX") || exit 4',
+  "t=$t.part",
+  'case ${t##*/} in hs-????????.part) ;; *) exit 4 ;; esac',
+  '( set -C && : > "$t" ) 2>/dev/null || exit 4',
+  "printf '%s\\0' \"${t##*/}\"",
+  'git -C "$2" cat-file blob "$3" > "$t" 2>/dev/null || exit 4',
+  '{ [ -f "$t" ] && [ ! -L "$t" ]; } || exit 4',
+  's=$(info "$t")',
+  '[ "${s% *}" = "$n" ] || exit 4',
+  '[ "$(git -C "$2" hash-object --no-filters -- "$t" 2>/dev/null)" = "$3" ] || exit 4',
+  '{ [ -L "$dst" ] || { [ -e "$dst" ] && [ ! -f "$dst" ]; }; } && exit 2',
+  'mv -f -- "$t" "$dst" 2>/dev/null || exit 4',
+  "printf 'copied\\0%s\\0%s\\0' \"$(hex)\" \"$n\"",
+].join("\n");
+
 // $1 = vault, $2 = a path. Prints the real path of $2 and NUL when it is a regular file inside the real vault;
 // exit 2: no vault; 3: not such a file. The values are arguments, never script text.
 const CHECK_SCRIPT = [
@@ -137,6 +190,7 @@ const CHECK_SCRIPT = [
 ].join("\n");
 
 const REASONS = { 2: "cache", 3: "changed", 4: "copy" };
+const BLOB_REASONS = { 2: "cache", 3: "gone", 4: "copy", 6: "large" };
 // Enough of the file for image-size.js: a JPEG's SOF can sit after a large EXIF block.
 const headBytes = (name) => (/\.jpe?g$/.test(name) ? 262144 : 4096);
 
@@ -245,8 +299,64 @@ export async function ensure({ rootReal, real: path, size, mtime, name }, deps =
   return { ok: false, reason: REASONS[r.code] ?? "copy" };
 }
 
+// The checked copy of one HEAD blob in the cache (plan Decision 4), named by its id:
+// { ok: true, copied, hex, size } | { ok: false, reason: "cache" | "gone" | "large" | "copy" }.
+// A bad input makes no exec call; the name must be hs-<first 16 hex of the oid>.<ext>.
+export async function ensureBlob(input, deps = real) {
+  const { root, oid, name, max = LIMITS.imageBytes } = input && typeof input === "object" ? input : {};
+  if (!absolute(root) || typeof oid !== "string" || !OID.test(oid)) return { ok: false, reason: "gone" };
+  if (typeof name !== "string" || !CACHE_FILE.test(name) || !name.startsWith(`hs-${oid.slice(0, 16)}.`)) return { ok: false, reason: "cache" };
+  if (!Number.isSafeInteger(max) || max < 0) return { ok: false, reason: "large" };
+  let home;
+  try { home = deps.appHome(); } catch { return { ok: false, reason: "cache" }; }
+  if (!absolute(home)) return { ok: false, reason: "cache" };
+  const r = await run(deps, "sh", ["-c", BLOB_SCRIPT, "herdsidian", home, root, oid, name, String(headBytes(name)), String(max)]);
+  const f = fields(r.stdout);
+  const [dir, second] = f;
+  if (r.code === 0) {
+    // dir, [part,] hit | copied, hex, size.
+    const [status, hex, size] = f.slice(-3);
+    const shape = r.stdout.endsWith("\0") && ((f.length === 4 && status === "hit") || (f.length === 5 && status === "copied" && CACHE_PART.test(second)));
+    if (shape && isCacheDir(dir) && /^[0-9a-f]*$/.test(hex) && !Number.isNaN(digits(size))) {
+      return { ok: true, copied: status === "copied", hex, size: digits(size) };
+    }
+    return { ok: false, reason: "copy" };
+  }
+  // A temp file left by a failed copy; a link swapped in there is removed as a link.
+  if (CACHE_PART.test(second ?? "")) await removeIn(dir, second, deps);
+  return { ok: false, reason: BLOB_REASONS[r.code] ?? "copy" };
+}
+
+// Who else shows cache names (plan Decision 5): each holder is has(name) -> boolean; cleanCache never removes a
+// name a holder answers true for, or throws on. -> the release.
+const holders = new Set();
+export function holdCache(has) {
+  if (typeof has !== "function") return () => {};
+  const entry = { has };
+  holders.add(entry);
+  return () => { holders.delete(entry); };
+}
+
+// A name in keep or held by a holder; a keep or holder that throws counts as held.
+function isHeld(keep, name) {
+  try {
+    if (keep && typeof keep.has === "function" && keep.has(name)) return true;
+  } catch {
+    return true;
+  }
+  for (const entry of holders) {
+    try {
+      if (entry.has(name)) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Trims the cache (AC19): dead part files, then the copies used longest ago down to the limit; a name in keep
-// stays. -> { removed, bytes } (bytes left) | null when the cache folder check fails.
+// or held by a holder stays, asked when the plan is made and again right before each delete.
+// -> { removed, bytes } (bytes left) | null when the cache folder check fails.
 export async function cleanCache(keep, deps = real) {
   const limit = Number.isFinite(deps.limits?.cacheBytes) ? deps.limits.cacheBytes : LIMITS.cacheBytes;
   const list = await listCache(deps, "list");
@@ -255,7 +365,9 @@ export async function cleanCache(keep, deps = real) {
   const sizes = new Map(list.entries.filter((e) => isCacheName(e.name) && Number.isFinite(e.size)).map((e) => [e.name, e.size]));
   let bytes = [...sizes.values()].reduce((sum, size) => sum + size, 0);
   let removed = 0;
-  for (const name of cleanupPlan(list.entries, { limit, now: Date.now(), keep })) {
+  const held = { has: (name) => isHeld(keep, name) };
+  for (const name of cleanupPlan(list.entries, { limit, now: Date.now(), keep: held })) {
+    if (held.has(name)) continue;
     if (!(await removeIn(list.dir, name, deps))) continue;
     removed += 1;
     bytes -= sizes.get(name) ?? 0;

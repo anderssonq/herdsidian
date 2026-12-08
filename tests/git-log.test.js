@@ -117,7 +117,8 @@ test("parseStatus2 counts an unmerged entry", () => {
 });
 
 test("the status, refs, remote and stash builders", () => {
-  assert.deepEqual(statusArgs2("/work/repo"), [...QUIET, "-C", "/work/repo", "status", "--porcelain=v2", "--branch", "--show-stash", "-z"]);
+  assert.deepEqual(statusArgs2("/work/repo"), [...QUIET, "-C", "/work/repo", "status", "--porcelain=v2", "--branch", "--show-stash", "-z",
+    "--untracked-files=all"]);
   const refs = refsArgs("/work/repo");
   assert.deepEqual(refs.slice(0, 6), [...QUIET, "-C", "/work/repo", "for-each-ref"]);
   assert.match(refs[6], /^--format=/);

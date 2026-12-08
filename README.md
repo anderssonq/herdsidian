@@ -118,6 +118,13 @@ herdsidian: ~/code/acme-api
   file, right-click it or open its diff to Stage it, Unstage it or Discard its changes. A
   file shows a mark when it is staged or partly staged. Discard asks first, and a file git
   does not track goes to the Trash.
+  A new folder lists each file inside it, like an IDE (`git status --untracked-files=all`).
+  Over 5,000 new files, the list shows new folders as one row, and the count shows changes (folders
+  as one row) in both the tab and the worktree bar. Folders stay collapsed only while the new folders and
+  the new files outside them are the same as when the list went over the limit (removing files inside a
+  folder that stays does not expand it). Stage on a collapsed folder row adds the whole
+  folder. The Git tab now counts new files one by one. Your `status.showUntrackedFiles=no`
+  setting is not used here, and discarding each file of a new folder leaves the empty folder.
 - **Worktree picker.** When the repo has two or more git worktrees, a bar under the tabs names
   the one shown. Click it to show another one in Files, Changes and Git; the terminal does not
   move. A dot marks a worktree that changed since you last looked at it (its commit, its list of
@@ -133,6 +140,12 @@ herdsidian: ~/code/acme-api
 - **Changes side by side.** In full width the Changes tab keeps the file list on the left and
   shows the diff on the right. Click a file to change the diff; `[` and `]` move through the
   list. Drag the line between them to make the list wider; a double click on it resets it.
+- **Images in Changes.** An image file (png, jpg, jpeg, gif, webp, svg) shows as a picture, not
+  "Binary file, no preview". A new image shows alone. A modified image shows before and after,
+  side by side when the diff is 520 px wide or more and stacked below that, with the pixel and file
+  size under each. A deleted image shows the version before. The limits of Notes images apply:
+  10 MB, 50 million pixels, an SVG only when it is safe and 1 MB or less; over a limit, a short
+  row says so. A repo on a remote machine keeps the notice, and the Git tab shows no images.
 - **Git tab.** The fourth right-sidebar tab, opened with `⇧⌘H`. It shows the repo of the
   focused pane, or the worktree you picked: the branch, the history (300 commits, then **Load more**) and the detail of
   a commit. Click the branch name to switch to another branch: a remote one gets a local branch that
@@ -400,6 +413,8 @@ in the theme's opaque `popover` color. `⌘K` again closes it.
   (up to 200 MB; the oldest-used copies go first). Nothing is written into the vault. To
   clear the cache, delete that folder. A copy is removed with one `rm -f` on a file in
   that folder; an image is never removed from the vault.
+  The Changes tab uses the same cache: it also holds the images of the last commit (HEAD) of
+  any repo you open in Changes, written there by git.
 - **Send to agent** puts the paths on the clipboard and pastes them only after the focus
   has reached the agent's terminal ("Pasted into <agent>. Review and press Enter.");
   otherwise it only copies and says "Copied. Press ⌘V in the agent." It never presses
