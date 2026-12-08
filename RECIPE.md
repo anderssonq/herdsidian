@@ -955,14 +955,6 @@ Look (layout root):
   layout file. If `terminal_opacity` or the pane look is not what the file
   says, check `herdr-app status` and re-save the layout file.
 
-## Release steps
-
-1. Add the version at the top of `RELEASES` in `lib/release.js` (newest first), and copy the
-   file to its mod copies as lint requires.
-2. Add its `## x.y.z` entry at the top of `CHANGELOG.md`, in the same order as `RELEASES`.
-3. Copy it: `cp CHANGELOG.md mods/herdsidian/CHANGELOG.md`.
-4. `npm run lint` and `npm test` pass, then tag `v<version>`.
-
 ## Done when
 
 - The eight `themes/hs_*.json` are in `~/.config/herdr-app/themes/`

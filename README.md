@@ -37,7 +37,7 @@ It works with the agents Herdr runs: **Claude Code, Codex, Grok, Kiro and openco
 sidebar footer shows their usage, each Claude Code, Codex, Kiro and Grok agent row shows how full
 its context window is, and an agent that needs you shows a card at the top right.
 
-![Herdsidian: a Claude Code agent at work, the vault, local graph and linked notes in the Notes sidebar, a "Codex needs you" card, context rings on each agent and usage in the sidebar footer](preview.png)
+![Herdsidian: the Graphite Glass window over violet silk waves, with a Claude Code agent at work, the vault and local graph in the Notes sidebar, a "Codex needs you" card and context rings on each agent; around it, glass cards for linked notes, Send to agent, the main keys and the eight themes](docs/poster.jpg)
 
 ---
 
@@ -590,6 +590,16 @@ Check mod changes in Herdr with `herdr-app check`. The "Needs you" pill is one s
 helper (`needsPill` in `lib/ui.js`): a triangle `statusMark` and `blocked` text on `blockedSoft`, no border.
 
 </details>
+
+---
+
+## Releasing
+
+1. Add the version at the top of `RELEASES` in `lib/release.js` (newest first), and copy the
+   file to its mod copies as lint requires.
+2. Add its `## x.y.z` entry at the top of `CHANGELOG.md`, in the same order as `RELEASES`.
+3. Copy it: `cp CHANGELOG.md mods/herdsidian/CHANGELOG.md`.
+4. `npm run lint` and `npm test` pass, then tag `v<version>`.
 
 ---
 

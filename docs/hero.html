@@ -4,7 +4,7 @@
      (1280x640) from the PNG at JPEG quality 85-90:
      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
        --force-device-scale-factor=2 --window-size=1280,640 --screenshot=hero.png "file://$PWD/docs/hero.html"
-     It uses ../preview.png and system fonts only. -->
+     It uses docs/glass-shot.png and system fonts only. -->
 <html><head><meta charset="utf-8">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -32,7 +32,8 @@
   .stage { position: absolute; left: 575px; top: 92px; width: 740px; perspective: 1700px; }
   .shot { width: 740px; border-radius: 14px; overflow: hidden; transform: rotateY(-17deg) rotateX(5deg) rotateZ(-1.5deg);
     transform-origin: left center;
-    box-shadow: 0 0 0 1px #ffffff26, 0 0 0 2px #7c3aed33, 0 30px 80px -10px #000c, 0 0 120px -20px #5b7cfacc; }
+    box-shadow: 0 0 0 1px #ffffff26, 0 0 0 2px #7c3aed33, 0 30px 80px -10px #000c, 0 0 120px -20px #5b7cfacc;
+    background: #0d0d14b3; backdrop-filter: blur(24px) saturate(1.5); /* glass-shot.png keeps its alpha */ }
   .shot img { display: block; width: 100%; }
   .shot::after { content: ""; position: absolute; inset: 0; border-radius: 14px;
     background: linear-gradient(115deg, #ffffff1f 0%, #ffffff00 38%, #0000 70%, #00000059 100%); }
@@ -87,7 +88,7 @@
   </svg>
 
   <div class="horizon-glow"></div>
-  <div class="stage"><div class="shot"><img src="../preview.png"></div></div>
+  <div class="stage"><div class="shot"><img src="glass-shot.png"></div></div>
   <div class="horizon"></div>
 
   <div class="note n1"><b>Acme API</b>Rules: <span class="wl">[[Code Style]]</span> · <span class="wl">[[Testing]]</span><br>Traps: <span class="wl">[[Rate limiting]]</span></div>
