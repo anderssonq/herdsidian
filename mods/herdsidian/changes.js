@@ -7,8 +7,32 @@ export const MAX_ROWS = 500;
 // Nothing may write under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
 export const QUIET = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const topArgs = (cwd) => ["-C", cwd, "rev-parse", "--show-toplevel"];
-// --branch puts the branch on the first record: one call gives the entries and where we are.
-export const statusArgs = (root) => [...QUIET, "-C", root, "status", "--porcelain=v1", "-z", "--branch"];
+// --branch puts the branch on the first record: one call gives the entries and where we are. --untracked-files=all
+// lists each file of a new folder, as an IDE does, not the folder as one "dir/" row; "normal" folds it to one row.
+export const statusArgs = (root, untracked = "all") =>
+  [...QUIET, "-C", root, "status", "--porcelain=v1", "-z", "--branch", `--untracked-files=${untracked}`];
+// Past this many untracked entries the watch reads again with "normal", so a huge new folder is one row.
+export const UNTRACKED_LIMIT = 5000;
+export const tooManyUntracked = (entries) => entries.filter((e) => e.kind === "untracked").length > UNTRACKED_LIMIT;
+// A collapsed repo stays collapsed while its new folders and the new files outside them are the same: the next read asks
+// "normal" first and keeps it only when its untracked rows equal the remembered rows; else the repo is read "all" again.
+export const untrackedMode = (sticky) => (sticky ? "normal" : "all");
+export const hasFolderRow = (entries) => entries.some((e) => e.kind === "untracked" && e.path.endsWith("/"));
+const untrackedRows = (entries) => entries.filter((e) => e.kind === "untracked").map((e) => e.path).sort();
+const sameSet = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+// One read with the sticky rule. `sticky` is the remembered untracked rows (sorted array) or null. `read(mode)` answers
+// { entries, ... }; the result is { read, collapsed, sticky } where sticky is the rows to remember, or null.
+export async function readCollapsing(read, sticky) {
+  if (Array.isArray(sticky)) {
+    const kept = await read(untrackedMode(true));
+    const rows = untrackedRows(kept.entries);
+    if (hasFolderRow(kept.entries) && sameSet(rows, [...sticky].sort())) return { read: kept, collapsed: true, sticky: rows };
+  }
+  const all = await read("all");
+  if (!tooManyUntracked(all.entries)) return { read: all, collapsed: false, sticky: null };
+  const normal = await read("normal");
+  return { read: normal, collapsed: true, sticky: hasFolderRow(normal.entries) ? untrackedRows(normal.entries) : null };
+}
 // Without a commit there is no HEAD to compare with: the work tree against the index.
 export const diffArgs = (root, head) => [...QUIET, "-C", root, "diff", ...(head ? ["HEAD"] : []), "--numstat", "-z"];
 // The patch of one file. --literal-pathspecs: "a*.txt" must not also match "ab.txt"; --no-ext-diff: a diff tool in the
@@ -240,7 +264,8 @@ export function relevant(changed, root) {
 }
 
 // The 30 px line above the rows. `label` is the branch name, or "detached HEAD".
-export function summary(count, label) {
+export function summary(count, label, { collapsed = false } = {}) {
   const on = label ? ` on ${label}` : "";
+  if (collapsed && count > 0) return `${count} ${count === 1 ? "change" : "changes"}${on}`;
   return count === 0 ? `No changes${on}` : `${count} ${count === 1 ? "file" : "files"} changed${on}`;
 }

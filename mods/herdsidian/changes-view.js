@@ -15,7 +15,7 @@ import { diffView, diffMenuOn, paneParts, selectKey, toTop, zoomOf } from "./dif
 import { DiffPane } from "./diff-pane.js";
 import { emptyFor, cleanState } from "./empty-state-view.js";
 import { badgeOf, splitPath, maxChange, sizeBar, neighbors, diffKey } from "./diff.js";
-import { topArgs, statusArgs, diffArgs, patchArgs, classifyTop, publishes, readRoots, parseStatus, parseNumstat, mergeRows, relevant, summary,
+import { MAX_ROWS, readCollapsing, topArgs, statusArgs, diffArgs, patchArgs, classifyTop, publishes, readRoots, parseStatus, parseNumstat, mergeRows, relevant, summary,
   sumStats, wholeFile, cappedBody, patchBody, execFailed, BINARY, DEBOUNCE_MS, MAX_WAIT_MS } from "./changes.js";
 import { OP_FILES, opOf } from "./git-log.js";
 import { folderOf } from "./git-model.js";
@@ -27,13 +27,16 @@ import { gitCard } from "./git-card-view.js";
 import { IDE, NARROW_TEXT, diffWidth, listWidth, modeKey } from "./changes-ide.js";
 import { ideFrame, ideBand, idePlaceholder, selectRow } from "./changes-ide-view.js";
 import { changeMenu } from "./text-menu.js";
+import { previews } from "./changes-images.js";
+import { ChangesImages } from "./changes-images-main.js";
 
 // Written when the count changes: { count } for the sidebar Changes tab badge.
 const CHANGES_KEY = "herdsidian.changes";
+const COLLAPSED = "Too many new files: new folders show as one row";
 // The list column's width in two columns, in localStorage.
 const LIST_KEY = "changes.list";
 const EMPTY = { state: "loading", root: null, branch: null, files: [], count: 0, error: null, total: { add: 0, del: 0 }, head: false, on: null,
-  xy: [], op: null };
+  xy: [], op: null, collapsed: false };
 
 const shownNow = () => shownTabs(shared(SIDEBAR_STORE), shared(SIDEBAR_LAYOUT_STORE), shared(SIDEBAR_HIDDEN_STORE)).includes("changes");
 
@@ -56,6 +59,7 @@ async function readOp(gitDir, on) {
 export class ChangesWatch {
   constructor(host) {
     this.host = host;
+    this.sticky = new Map(); // host+root -> the new folders of the last collapsed read: the next read asks "normal" first
     this.data = EMPTY; this.key = null; this.busy = false; this.again = false; this.watched = null; this.generation = 0;
     this.watchedGit = null; // the git dir of a linked worktree, watched with its root
     this.attempt = null; this.readyRoot = null; this.rev = 0; this.onApply = null;
@@ -158,14 +162,19 @@ export class ChangesWatch {
     // The picked worktree was removed and git answers for the repo around its folder: show nothing of that one.
     if (pin && found.root !== pin) return { ...EMPTY, state: "unknown" };
     const root = this.attempt = found.root;
-    const status = await exec("git", statusArgs(root), { on });
-    if (status.code !== 0) throw new Error(status.stderr.trim() || "Cannot read the git status");
-    const { branch, entries } = parseStatus(status.stdout);
+    const stickyKey = JSON.stringify([on ?? null, root]);
+    const { read: got, collapsed, sticky } = await readCollapsing(async (mode) => {
+      const status = await exec("git", statusArgs(root, mode), { on });
+      if (status.code !== 0) throw new Error(status.stderr.trim() || "Cannot read the git status");
+      return { status, ...parseStatus(status.stdout) };
+    }, this.sticky.get(stickyKey));
+    if (sticky) this.sticky.set(stickyKey, sticky); else this.sticky.delete(stickyKey);
+    const { status, branch, entries } = got;
     const head = branch?.head !== false;
     const [diff, op] = await Promise.all([exec("git", diffArgs(root, head), { on }).catch(() => null), withOp ? this.opAt(root, on) : undefined]);
     const stats = diff?.code === 0 ? parseNumstat(diff.stdout) : new Map();
     return { state: "ready", root, branch: branch?.name ?? "detached HEAD", files: mergeRows(entries, stats), count: entries.length, error: null,
-      total: sumStats(stats), head, on: on ?? null, xy: xyList(status.stdout), op };
+      total: sumStats(stats), head, on: on ?? null, xy: xyList(status.stdout).slice(0, MAX_ROWS), op, collapsed };
   }
 
   apply(next, on, cx) {
@@ -255,6 +264,8 @@ export class ChangesTab {
     // shown: the diff drawn ({ root, on, file, rev, body }); pending: the one being read. pane: its mode, widths and wrapped rows.
     this.pane = new DiffPane(); this.list = null; this.shown = null; this.pending = null;
     this.generation = 0;
+    // Images of the diff (plan herdsidian-changes-images): the bodies the tab holds keep their cache copies from the cleanup.
+    this.images = new ChangesImages(() => [this.shown?.body]);
     this.hook = (cx) => this.applied(cx);
     // Each command of the gate wakes the view first: a confirmed step starts after the re-check, outside any handler.
     // host.lock is shared with the Git tab (ADR-0018); a host without one gives the gate its own.
@@ -495,10 +506,14 @@ export class ChangesTab {
   load(file, cx) {
     const list = this.list, gen = ++this.generation;
     this.pending = { root: list.root, on: list.on, file, rev: this.host.changes().rev };
-    // A binary numstat needs no read.
-    if (file.status !== "untracked" && file.add === null) return this.show({ notice: BINARY });
+    const image = previews(file, list);
+    // A binary numstat needs no read (an image body, when there is one, is made in the task below).
+    const binary = file.status !== "untracked" && file.add === null;
+    if (!image && binary) return this.show({ notice: BINARY });
     cx.spawn(async (cx) => {
-      const body = await readBody(list, file);
+      // A null image body (an SVG with no side to show) takes today's path.
+      const body = (image && await this.images.body(list, file))
+        || (binary ? { notice: BINARY } : await readBody(list, file));
       if (gen !== this.generation) return;
       this.show(body);
       // The watch read again while this one ran: one more read, of the newer state, only while this tab is shown.
@@ -521,6 +536,7 @@ export class ChangesTab {
   close() {
     this.shown = null; this.pending = null; this.generation++;
     this.pane.drop();
+    this.images.drop(); // nothing is shown: the copies of the last body are free for the cleanup
   }
 
   openFile(path, cx) {
@@ -659,13 +675,16 @@ export class ChangesTab {
 
   // The summary line of the read `d` and its totals.
   head(t, d) {
-    const line = d.state === "ready" ? summary(d.count, d.branch) : d.state === "loading" ? "Loading changes…" : d.error;
+    const line = d.state === "ready" ? summary(d.count, d.branch, { collapsed: d.collapsed }) : d.state === "loading" ? "Loading changes…" : d.error;
     const { add, del } = d.total ?? { add: 0, del: 0 };
-    return h_flex().id("changes-head").h(30).flex_none().pr(14).items_center()
+    const row = h_flex().id("changes-head").h(30).flex_none().pr(14).items_center()
       .child(div().id("changes-summary").h(30).flex_1().min_w(0).px(14).flex().items_center().text_size(12).text_color(t.muted).truncate().child(line))
       .when(d.state === "ready" && (add > 0 || del > 0), (el) => el.child(h_flex().id("changes-total").flex_none().gap(6).text_size(12)
         .when(add > 0, (el) => el.child(div().text_color(t.ansi2).child(`+${add}`)))
         .when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`${MINUS}${del}`)))));
+    if (!(d.state === "ready" && d.collapsed)) return row;
+    return v_flex().id("changes-head-box").flex_none().child(row)
+      .child(div().id("changes-collapsed").flex_none().px(14).pb(6).text_size(11).text_color(t.muted).child(COLLAPSED));
   }
 
   // The scrolling list of the read `d`. `m`: what rows() takes, and `scroll`, the handle it follows in two columns.

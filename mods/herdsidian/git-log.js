@@ -27,7 +27,8 @@ export function parseDirs(stdout) {
   return root && gitDir ? { root, gitDir } : null;
 }
 
-export const statusArgs2 = (root) => [...QUIET, "-C", root, "status", "--porcelain=v2", "--branch", "--show-stash", "-z"];
+export const statusArgs2 = (root) => [...QUIET, "-C", root, "status", "--porcelain=v2", "--branch", "--show-stash", "-z",
+  "--untracked-files=all"];
 
 // Headers start with "# "; entries are "1 ", "2 " (then the old path as one more record), "u " and "? ". "! " is ignored.
 export function parseStatus2(stdout) {

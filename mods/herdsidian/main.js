@@ -49,6 +49,7 @@ import { TextMenus } from "./text-menu-main.js";
 import { editorMenu, readMenu, selectionOf } from "./text-menu.js";
 import { noteModel, blocksModel, columnOf, embedItem } from "./note-images.js";
 import { NoteImages } from "./images-main.js";
+import { holdCache } from "./image-io.js";
 import { embedBlock } from "./images-view.js";
 
 // The ⌘K palette is another copy of this mod; the two copies talk through shared() keys (ADR-0003).
@@ -179,6 +180,10 @@ export default class Notes extends View {
     this.note = null; this.mode = "read"; this.marks = null; this.baseline = null; this.readFocus = cx.focus_handle(); this.query = ""; this.searching = false; this.generation = 0;
     // Note images (plan Decision 7): the controller runs nothing here; the models come from setMode, the width from the reader.
     this.images = new NoteImages(this); this.readRev = 0; this.model = null; this.markModel = null; this.readWidth = null;
+    // One cache for Notes and Changes: the cleanup of either keeps the copies the other shows (plan Decision 5). Registered once per mount.
+    // Never released: both holds live as long as the app run, the same as the cache.
+    holdCache((name) => this.images.keep().has(name));
+    holdCache((name) => this.changesTab?.images.holds(name) ?? false);
     this.search = InputState.new({ placeholder: "Find a note…" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim(); cx.notify(); });
 
