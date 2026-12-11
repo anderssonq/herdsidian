@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.14.0
+
+### New
+- **Images in Changes.** In a local repo, click an image (png, jpg, jpeg, gif, webp, svg) to see the picture, not "Binary file, no preview" or, for an SVG, its text. A new image shows alone. A changed image shows before and after, side by side in a wide diff and stacked in a narrow one. A deleted image shows the version before. The limits are the same as Notes: 10 MB, 50 million pixels, SVG only when safe and 1 MB or less. A repo on a remote machine keeps the notice.
+- **Every file of a new folder.** Changes lists each file inside a new folder, at every level, as an IDE does, up to 500 rows. Over 5,000 new files, new folders show as one row with a notice.
+
+### Changed
+- The Changes badge, the worktree bar and the Git tab count new files one by one, not each new folder as one.
+- The image cache also keeps the last-commit version of an image whose diff you open in Changes.
+
 ## 1.13.0
 
 ### New
