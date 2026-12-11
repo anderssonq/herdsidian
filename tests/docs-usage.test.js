@@ -133,9 +133,13 @@ test("1.13 N3: the README Install says a new install copies the layout, and the 
   assert.ok(!/status bar/i.test(install), "no status bar wording in Install");
 });
 
-test("1.13 N3: CHANGELOG.md has a 1.13.0 entry, the herdsidian mod copy matches it, and RELEASES starts with 1.13.0", () => {
+test("1.13 N3: CHANGELOG.md has a 1.13.0 entry, the herdsidian mod copy matches it, and RELEASES has 1.13.0 right before 1.12.0", async () => {
   const entry = changelogEntry(read("CHANGELOG.md"));
   assert.ok(entry.trim().split("\n").length > 2, "a non-empty entry");
   assert.equal(changelogEntry(read("mods/herdsidian/CHANGELOG.md")), entry);
-  assert.match(read("lib/release.js"), /export const RELEASES = \["1\.13\.0", "1\.12\.0"/);
+  // A later release goes in front of 1.13.0, so the test pins its place in the list and not its position at the top.
+  const { RELEASES } = await import("../lib/release.js");
+  const i = RELEASES.indexOf("1.13.0");
+  assert.ok(i >= 0, "1.13.0 is in RELEASES");
+  assert.equal(RELEASES[i + 1], "1.12.0");
 });
